@@ -27,6 +27,19 @@ import {
 export default function TeacherDashboard() {
   const { user, logout } = useAuth();
   const [rooms, setRooms] = useState<EdukardRoom[]>([]);
+  const [roomSummaries, setRoomSummaries] = useState<
+    Record<
+      string,
+      {
+        collections: number;
+        classes: number;
+        classNames: string[];
+        students: number;
+        pendingRedemptions: number;
+        privileges: number;
+      }
+    >
+  >({});
   const [sharedRoomIds, setSharedRoomIds] = useState<Set<string>>(new Set());
   const [myUserCode, setMyUserCode] = useState<string>('');
   const [copiedUserCode, setCopiedUserCode] = useState(false);
@@ -218,15 +231,72 @@ export default function TeacherDashboard() {
       const rList = Array.from(mergedMap.values());
       setRooms(rList);
       setCollections((colsRes.data || []) as EdukardCollection[]);
-      setControlClasses(
-        (clsRes.data || [])
-          .filter((c: any) => !c.payload?.is_archived)
-          .map((c: any) => ({
-            id: String(c.id),
-            name: c.payload?.name || 'Clase',
-            subject: c.payload?.subject || '',
-          }))
-      );
+      const parsedClasses = (clsRes.data || [])
+        .filter((c: any) => !c.payload?.is_archived)
+        .map((c: any) => ({
+          id: String(c.id),
+          name: c.payload?.name || 'Clase',
+          subject: c.payload?.subject || '',
+        }));
+      setControlClasses(parsedClasses);
+
+      const classNameById = new Map<string, string>(parsedClasses.map((c) => [c.id, c.name]));
+
+      if (rList.length > 0) {
+        const roomIds = rList.map((r) => r.id);
+        const [sumRc, sumLinks, sumWallets, sumPending, sumPrivs] = await Promise.all([
+          supabase.from('edukard_room_collections').select('room_id').in('room_id', roomIds),
+          supabase.from('edukard_class_links').select('room_id, class_id').in('room_id', roomIds),
+          supabase.from('edukard_wallets').select('room_id').in('room_id', roomIds),
+          supabase.from('edukard_redemptions').select('room_id').in('room_id', roomIds).eq('status', 'pending'),
+          supabase.from('edukard_cards').select('room_id, is_active').in('room_id', roomIds).eq('kind', 'privilege'),
+        ]);
+
+        const nextSummaries: typeof roomSummaries = {};
+        rList.forEach((r) => {
+          nextSummaries[r.id] = {
+            collections: 0,
+            classes: 0,
+            classNames: [],
+            students: 0,
+            pendingRedemptions: 0,
+            privileges: 0,
+          };
+        });
+
+        (sumRc.data || []).forEach((row: any) => {
+          if (nextSummaries[row.room_id]) nextSummaries[row.room_id].collections += 1;
+        });
+        (sumWallets.data || []).forEach((row: any) => {
+          if (nextSummaries[row.room_id]) nextSummaries[row.room_id].students += 1;
+        });
+        (sumPending.data || []).forEach((row: any) => {
+          if (nextSummaries[row.room_id]) nextSummaries[row.room_id].pendingRedemptions += 1;
+        });
+        (sumPrivs.data || []).forEach((row: any) => {
+          if (nextSummaries[row.room_id] && row.is_active !== false) {
+            nextSummaries[row.room_id].privileges += 1;
+          }
+        });
+        (sumLinks.data || []).forEach((row: any) => {
+          const s = nextSummaries[row.room_id];
+          if (!s) return;
+          s.classes += 1;
+          const cname = classNameById.get(String(row.class_id));
+          if (cname && !s.classNames.includes(cname)) s.classNames.push(cname);
+        });
+        rList.forEach((r) => {
+          const s = nextSummaries[r.id];
+          if (s && s.classes === 0 && r.magrana_class_id) {
+            s.classes = 1;
+            const cname = classNameById.get(String(r.magrana_class_id));
+            if (cname) s.classNames.push(cname);
+          }
+        });
+        setRoomSummaries(nextSummaries);
+      } else {
+        setRoomSummaries({});
+      }
 
       const counts: Record<string, number> = {};
       (cardsRes.data || []).forEach((c: any) => {
@@ -1439,6 +1509,14 @@ export default function TeacherDashboard() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {rooms.map((r) => {
                       const isShared = sharedRoomIds.has(r.id);
+                      const summary = roomSummaries[r.id] || {
+                        collections: 0,
+                        classes: r.magrana_class_id ? 1 : 0,
+                        classNames: [],
+                        students: 0,
+                        pendingRedemptions: 0,
+                        privileges: 0,
+                      };
                       return (
                         <button
                           key={r.id}
@@ -1449,30 +1527,102 @@ export default function TeacherDashboard() {
                           }}
                           className="magrana-card rounded-2xl p-5 text-left hover:border-amber-500/60 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
                         >
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="text-base font-black text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors line-clamp-2">
-                                {r.title}
-                              </span>
-                              {isShared && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
-                                  Co-editada
+                          <div className="space-y-3">
+                            {/* Título + Badges */}
+                            <div className="space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-base font-black text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors line-clamp-2">
+                                  {r.title}
+                                </span>
+                                {isShared && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
+                                    Co-editada
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {r.subject && (
+                                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                    {r.subject}
+                                  </span>
+                                )}
+                                {summary.pendingRedemptions > 0 && (
+                                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                    🔔 {summary.pendingRedemptions}{' '}
+                                    {summary.pendingRedemptions === 1 ? 'canje pendiente' : 'canjes pendientes'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Mini KPIs 2x2 */}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="px-2.5 py-2 rounded-xl magrana-well">
+                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  Alumnos
+                                </div>
+                                <div className="text-sm font-black text-slate-900 dark:text-white">
+                                  👥 {summary.students}
+                                </div>
+                              </div>
+                              <div className="px-2.5 py-2 rounded-xl magrana-well">
+                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  Temario activo
+                                </div>
+                                <div
+                                  className={`text-sm font-black ${
+                                    summary.collections === 0
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-slate-900 dark:text-white'
+                                  }`}
+                                >
+                                  📚 {summary.collections}
+                                </div>
+                              </div>
+                              <div className="px-2.5 py-2 rounded-xl magrana-well">
+                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  Privilegios
+                                </div>
+                                <div className="text-sm font-black text-slate-900 dark:text-white">
+                                  ⭐ {summary.privileges}
+                                </div>
+                              </div>
+                              <div className="px-2.5 py-2 rounded-xl magrana-well">
+                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  Coste sobre
+                                </div>
+                                <div className="text-sm font-black text-amber-700 dark:text-amber-300">
+                                  🪙 {r.pack_cost}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Clases vinculadas */}
+                            <div className="text-[11px] font-semibold truncate">
+                              {summary.classes > 0 ? (
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  🔗{' '}
+                                  {summary.classNames.length > 0
+                                    ? summary.classNames.join(', ')
+                                    : `${summary.classes} ${summary.classes === 1 ? 'clase vinculada' : 'clases vinculadas'}`}
+                                </span>
+                              ) : (
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  ○ Sin clases de Control vinculadas
                                 </span>
                               )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                {r.subject || 'General'}
-                              </span>
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                                Sobre: {r.pack_cost} 🪙
-                              </span>
-                            </div>
                           </div>
 
-                          <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs font-extrabold text-amber-700 dark:text-amber-400">
-                            <span>Entrar a gestionar</span>
-                            <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                          {/* Pie de tarjeta */}
+                          <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              {r.require_flash_on_play ? '⚡ Flash activa' : 'Sin Flash'}
+                            </span>
+                            <span className="font-extrabold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                              <span>Entrar</span>
+                              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                            </span>
                           </div>
                         </button>
                       );
@@ -1494,7 +1644,10 @@ export default function TeacherDashboard() {
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedRoomId(null)}
+                      onClick={() => {
+                        setSelectedRoomId(null);
+                        loadBase();
+                      }}
                       className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B273B] border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 text-slate-700 dark:text-slate-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
