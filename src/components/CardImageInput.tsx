@@ -12,14 +12,16 @@ interface CardImageInputProps {
 }
 
 export function buildCardImagePrompt(title?: string, summary?: string, custom?: string): string {
-  if (custom && custom.trim()) {
-    return `${custom.trim()}. Estilo ilustración de carta coleccionable TCG (como Hearthstone o Magic), formato horizontal 3:2, colores vibrantes, iluminación épica, SIN texto ni letras ni marcos.`;
-  }
   const cleanTitle = (title || 'Concepto educativo').trim();
   const cleanSummary = (summary || '').trim();
-  return `Genera una ilustración artística estilo carta coleccionable TCG (como Hearthstone o Magic) que represente visualmente "${cleanTitle}"${
-    cleanSummary ? ` (${cleanSummary})` : ''
-  }. Formato horizontal 3:2, composición centrada, colores vivos e iluminación épica, SIN ningún texto, letras, números ni marcos.`;
+  const subjectDesc =
+    custom && custom.trim()
+      ? custom.trim()
+      : `Ilustración artística estilo carta coleccionable TCG (como Hearthstone o Magic) que represente visualmente "${cleanTitle}"${
+          cleanSummary ? ` (${cleanSummary})` : ''
+        }`;
+  return `DIBUJA Y GENERA DIRECTAMENTE ESTA IMAGEN AHORA usando tu herramienta de generación de imágenes (NO me respondas con texto, NO me escribas otro prompt, genera y muéstrame la imagen directamente):
+${subjectDesc}. Formato horizontal 3:2, composición centrada, colores vibrantes e iluminación épica, SIN texto, SIN letras, SIN números y SIN marcos.`;
 }
 
 export default function CardImageInput({
@@ -98,7 +100,7 @@ export default function CardImageInput({
           title="Copia un prompt listo para generar la imagen en ChatGPT o Gemini y luego pegarla aquí con Ctrl+V"
         >
           {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-          <span>{copiedPrompt ? '¡Copiado!' : 'Prompt img'}</span>
+          <span>{copiedPrompt ? '¡Copiado!' : 'Generar img'}</span>
         </button>
       )}
       <button

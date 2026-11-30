@@ -53,6 +53,7 @@ export default function AiCollectionModal({
   const [cardCount, setCardCount] = useState<number>(initialDraft?.cardCount || 16);
   const [syllabusText, setSyllabusText] = useState<string>(initialDraft?.syllabusText || '');
   const [copied, setCopied] = useState(false);
+  const [copiedBatchImgPrompt, setCopiedBatchImgPrompt] = useState(false);
 
   const [jsonInput, setJsonInput] = useState<string>(initialDraft?.jsonInput || '');
   const [cardImages, setCardImages] = useState<Record<number, string>>(initialDraft?.cardImages || {});
@@ -229,8 +230,7 @@ REGLAS ESTRICTAS:
   "summary": "Descripción clara y concisa del concepto para repasar en 1-2 frases (máx 160 caracteres)",
   "rarity": "common" | "rare" | "epic" | "legendary",
   "icon": "un único emoji representativo",
-  "color": "#6366f1",
-  "image_prompt": "Descripción visual corta en español para generar la ilustración de esta carta (sin texto en la imagen)"
+  "color": "#6366f1"
 }`;
   }, [title, subject, cardCount, syllabusText]);
 
@@ -554,10 +554,37 @@ REGLAS ESTRICTAS:
 
           {parsedCards.length > 0 && (
             <div ref={previewRef} className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
-                  ✅ {parsedCards.length} cartas TCG listas · Puedes añadirles imagen ahora (Prompt img → Ctrl+V) o después editando la colección:
-                </p>
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                    ✅ {parsedCards.length} cartas TCG listas · Paso 3 (opcional): genera y pega sus imágenes con Ctrl+V
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Pulsa <strong>«Generar img»</strong> en una carta (o usa el modo secuencia para generarlas una tras otra diciendo «siguiente») y pega la imagen con <strong>Ctrl+V</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const listText = parsedCards
+                      .map((c, i) => `${i + 1}. ${c.title} — ${c.summary}`)
+                      .join('\n');
+                    const batchPrompt = `Ahora vamos a generar las imágenes REALES de estas cartas coleccionables usando tu herramienta de generación de imágenes (NO me escribas prompts de texto ni JSON, dibuja directamente la imagen).
+Estilo para todas: ilustración artística estilo carta TCG (como Hearthstone o Magic), formato horizontal 3:2, colores vibrantes, SIN texto, SIN letras y SIN marcos.
+
+Lista de cartas:
+${listText}
+
+EMPIEZA GENERANDO AHORA MISMO la imagen #1 (${parsedCards[0]?.title}). Cuando te diga "siguiente", genera la #2, y así sucesivamente.`;
+                    await navigator.clipboard.writeText(batchPrompt);
+                    setCopiedBatchImgPrompt(true);
+                    setTimeout(() => setCopiedBatchImgPrompt(false), 2500);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                >
+                  {copiedBatchImgPrompt ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>{copiedBatchImgPrompt ? '¡Orden copiada!' : 'Generar todas en secuencia'}</span>
+                </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[420px] overflow-y-auto pr-1">
                 {parsedCards.map((c, idx) => {
