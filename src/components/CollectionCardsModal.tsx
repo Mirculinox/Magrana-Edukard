@@ -349,9 +349,6 @@ export default function CollectionCardsModal({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
-          {showNewForm && renderForm('Añadir carta')}
-          {editingId && renderForm('Guardar cambios')}
-
           {loading ? (
             <div className="py-12 text-center text-xs text-slate-500">Cargando cartas...</div>
           ) : cards.length === 0 ? (
@@ -387,6 +384,74 @@ export default function CollectionCardsModal({
           )}
         </div>
       </div>
+
+      {/* Modal flotante centrado para Editar / Crear carta sin perder el scroll */}
+      {(showNewForm || editingId) && (() => {
+        const previewDraft: EdukardCard = {
+          id: editingId || 'new-card-preview',
+          teacher_id: teacherId,
+          collection_id: collection.id,
+          room_id: null,
+          kind: 'study',
+          title: fTitle.trim() || 'Título del concepto',
+          summary: fSummary.trim() || 'Descripción breve del concepto...',
+          rarity: fRarity,
+          icon: fIcon.trim() || '📘',
+          color: COLOR_BY_RARITY[fRarity],
+          image_url: fImageUrl.trim() || null,
+          flash_question: null,
+          flash_options: [],
+          flash_correct_index: 0,
+          requirement_type: 'none',
+          requirement_card_id: null,
+          requirement_rarity: null,
+          requirement_count: 0,
+          consume_requirements: true,
+          requires_teacher_validation: false,
+          is_active: true,
+        };
+        return (
+          <div
+            onClick={() => {
+              setEditingId(null);
+              setShowNewForm(false);
+            }}
+            className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl magrana-modal p-5 space-y-4 shadow-2xl animate-fade-in"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+                <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  {editingId ? 'Editar carta de temario' : 'Nueva carta de temario'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(null);
+                    setShowNewForm(false);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                <div className="md:col-span-8">
+                  {renderForm(editingId ? 'Guardar cambios' : 'Añadir carta')}
+                </div>
+                <div className="md:col-span-4 max-w-[200px] w-full mx-auto">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-center text-slate-500 dark:text-slate-400 mb-1.5">
+                    Vista previa TCG
+                  </div>
+                  <CardVisual card={previewDraft} compact />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
