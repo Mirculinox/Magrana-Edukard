@@ -1,15 +1,38 @@
 import React, { useRef, useState } from 'react';
-import { Upload, X } from 'lucide-react';
+import { Upload, X, Sparkles, Check } from 'lucide-react';
 import { compressImageToDataUrl } from '../utils/imageHelpers';
 
 interface CardImageInputProps {
   value: string;
   onChange: (nextUrl: string) => void;
+  cardTitle?: string;
+  cardSummary?: string;
+  customImagePrompt?: string;
+  compact?: boolean;
 }
 
-export default function CardImageInput({ value, onChange }: CardImageInputProps) {
+export function buildCardImagePrompt(title?: string, summary?: string, custom?: string): string {
+  if (custom && custom.trim()) {
+    return `${custom.trim()}. Estilo ilustración de carta coleccionable TCG (como Hearthstone o Magic), formato horizontal 3:2, colores vibrantes, iluminación épica, SIN texto ni letras ni marcos.`;
+  }
+  const cleanTitle = (title || 'Concepto educativo').trim();
+  const cleanSummary = (summary || '').trim();
+  return `Genera una ilustración artística estilo carta coleccionable TCG (como Hearthstone o Magic) que represente visualmente "${cleanTitle}"${
+    cleanSummary ? ` (${cleanSummary})` : ''
+  }. Formato horizontal 3:2, composición centrada, colores vivos e iluminación épica, SIN ningún texto, letras, números ni marcos.`;
+}
+
+export default function CardImageInput({
+  value,
+  onChange,
+  cardTitle,
+  cardSummary,
+  customImagePrompt,
+  compact = false,
+}: CardImageInputProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const handleFile = async (blob: Blob) => {
     setBusy(true);
@@ -33,8 +56,15 @@ export default function CardImageInput({ value, onChange }: CardImageInputProps)
     }
   };
 
+  const handleCopyPrompt = async () => {
+    const prompt = buildCardImagePrompt(cardTitle, cardSummary, customImagePrompt);
+    await navigator.clipboard.writeText(prompt);
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2000);
+  };
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       <input
         type="text"
         value={value.startsWith('data:image/') ? '' : value}
@@ -42,10 +72,12 @@ export default function CardImageInput({ value, onChange }: CardImageInputProps)
         onPaste={handlePaste}
         placeholder={
           value.startsWith('data:image/')
-            ? '✓ Imagen cargada (pega otra con Ctrl+V o sube archivo)'
-            : 'Pega imagen (Ctrl+V) o URL de imagen (opcional)'
+            ? '✓ Imagen pegada (Ctrl+V para cambiar)'
+            : compact
+            ? 'Pega imagen (Ctrl+V) o URL'
+            : 'Pega imagen con Ctrl+V o pega URL (opcional)'
         }
-        className="flex-1 min-w-0 px-3 py-1.5 rounded-lg magrana-input text-xs"
+        className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg magrana-input text-xs"
       />
       <input
         ref={fileRef}
@@ -58,6 +90,17 @@ export default function CardImageInput({ value, onChange }: CardImageInputProps)
           e.target.value = '';
         }}
       />
+      {(cardTitle || customImagePrompt) && (
+        <button
+          type="button"
+          onClick={handleCopyPrompt}
+          className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+          title="Copia un prompt listo para generar la imagen en ChatGPT o Gemini y luego pegarla aquí con Ctrl+V"
+        >
+          {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+          <span>{copiedPrompt ? '¡Copiado!' : 'Prompt img'}</span>
+        </button>
+      )}
       <button
         type="button"
         disabled={busy}

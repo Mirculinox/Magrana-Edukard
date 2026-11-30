@@ -83,6 +83,7 @@ export default function TeacherDashboard() {
   const [extraInventoryCards, setExtraInventoryCards] = useState<EdukardCard[]>([]);
   const [selectedStudentKey, setSelectedStudentKey] = useState<string | null>(null);
   const [giveCardId, setGiveCardId] = useState<string>('');
+  const [customCoinDelta, setCustomCoinDelta] = useState<number>(10);
   const [adjustingCard, setAdjustingCard] = useState<string | null>(null);
   const [redemptions, setRedemptions] = useState<EdukardRedemption[]>([]);
   const [validationFilter, setValidationFilter] = useState<'all' | 'mine'>('all');
@@ -143,10 +144,51 @@ export default function TeacherDashboard() {
     epic: 0,
     legendary: 1,
   });
-  const [newRoomTitle, setNewRoomTitle] = useState('');
-  const [newRoomSubject, setNewRoomSubject] = useState('');
-  const [newRoomPackCost, setNewRoomPackCost] = useState(30);
-  const [newRoomStartCoins, setNewRoomStartCoins] = useState(60);
+  const [newRoomTitle, setNewRoomTitle] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('edukard_draft_new_room_v1') || '{}').title || '';
+    } catch {
+      return '';
+    }
+  });
+  const [newRoomSubject, setNewRoomSubject] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('edukard_draft_new_room_v1') || '{}').subject || '';
+    } catch {
+      return '';
+    }
+  });
+  const [newRoomPackCost, setNewRoomPackCost] = useState(() => {
+    try {
+      return Number(JSON.parse(localStorage.getItem('edukard_draft_new_room_v1') || '{}').packCost) || 30;
+    } catch {
+      return 30;
+    }
+  });
+  const [newRoomStartCoins, setNewRoomStartCoins] = useState(() => {
+    try {
+      const val = JSON.parse(localStorage.getItem('edukard_draft_new_room_v1') || '{}').startCoins;
+      return typeof val === 'number' ? val : 60;
+    } catch {
+      return 60;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'edukard_draft_new_room_v1',
+        JSON.stringify({
+          title: newRoomTitle,
+          subject: newRoomSubject,
+          packCost: newRoomPackCost,
+          startCoins: newRoomStartCoins,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [newRoomTitle, newRoomSubject, newRoomPackCost, newRoomStartCoins]);
   const [loading, setLoading] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -575,6 +617,9 @@ export default function TeacherDashboard() {
 
     setNewRoomTitle('');
     setNewRoomSubject('');
+    setNewRoomPackCost(30);
+    setNewRoomStartCoins(60);
+    localStorage.removeItem('edukard_draft_new_room_v1');
     setShowNewRoomForm(false);
     setSelectedRoomId(created.id);
     await loadBase();
@@ -802,10 +847,33 @@ export default function TeacherDashboard() {
         p_delta: delta,
       });
       if (error || (data && data.ok === false)) {
-        alert(data?.error || error?.message || 'No se pudo ajustar la carta. Comprueba que SQL v3 esté ejecutado.');
-      } else {
-        await loadRoomDetail(selectedRoomId);
+        // Fallback directo a edukard_inventory si la RPC no está disponible
+        const { data: existing } = await supabase
+          .from('edukard_inventory')
+          .select('id, quantity')
+          .eq('room_id', selectedRoomId)
+          .eq('student_key', studentKey)
+          .eq('card_id', cardId)
+          .maybeSingle();
+
+        if (existing) {
+          const nextQty = Math.max(0, (Number(existing.quantity) || 0) + delta);
+          await supabase
+            .from('edukard_inventory')
+            .update({ quantity: nextQty, ever_owned: true, updated_at: new Date().toISOString() })
+            .eq('id', existing.id);
+        } else if (delta > 0) {
+          await supabase.from('edukard_inventory').insert({
+            room_id: selectedRoomId,
+            student_key: studentKey,
+            card_id: cardId,
+            quantity: delta,
+            ever_owned: true,
+          });
+        }
       }
+      await loadRoomDetail(selectedRoomId);
+      showToast(delta > 0 ? 'Carta añadida al alumno' : 'Carta retirada del alumno');
     } finally {
       setAdjustingCard(null);
     }
@@ -2430,7 +2498,12 @@ export default function TeacherDashboard() {
                                   placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen)"
                                   className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
                                 />
-                                <CardImageInput value={newPrivImageUrl} onChange={setNewPrivImageUrl} />
+                                <CardImageInput
+                                  value={newPrivImageUrl}
+                                  onChange={setNewPrivImageUrl}
+                                  cardTitle={newPrivTitle}
+                                  cardSummary={newPrivSummary}
+                                />
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
                                     <span className="block">Ámbito / Asignatura:</span>
@@ -2631,7 +2704,12 @@ export default function TeacherDashboard() {
                                         onChange={(e) => setEditPrivSummary(e.target.value)}
                                         className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
                                       />
-                                      <CardImageInput value={editPrivImageUrl} onChange={setEditPrivImageUrl} />
+                                      <CardImageInput
+                                        value={editPrivImageUrl}
+                                        onChange={setEditPrivImageUrl}
+                                        cardTitle={editPrivTitle}
+                                        cardSummary={editPrivSummary}
+                                      />
                                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                         <select
                                           value={editPrivScopeColId}
@@ -3274,6 +3352,56 @@ export default function TeacherDashboard() {
                                   </button>
                                 </div>
 
+                                {/* Ajustar monedas manualmente */}
+                                <div className="p-4 rounded-xl magrana-well space-y-2.5">
+                                  <label className="text-xs font-extrabold text-slate-900 dark:text-white block">
+                                    🪙 Ajustar monedas de este alumno (saldo actual: {selectedWallet.coins} 🪙)
+                                  </label>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {[-30, -10, 10, 30].map((amt) => (
+                                      <button
+                                        key={amt}
+                                        type="button"
+                                        onClick={async () => {
+                                          await handleGiveBonusCoins(selectedWallet, amt);
+                                          showToast(amt > 0 ? `+${amt} monedas añadidas` : `${amt} monedas retiradas`);
+                                        }}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                                          amt > 0
+                                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-800 dark:text-emerald-300'
+                                            : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                                        }`}
+                                      >
+                                        {amt > 0 ? `+${amt}` : amt} 🪙
+                                      </button>
+                                    ))}
+                                    <div className="flex items-center gap-1.5 ml-auto">
+                                      <input
+                                        type="number"
+                                        value={customCoinDelta}
+                                        onChange={(e) => setCustomCoinDelta(Number(e.target.value) || 0)}
+                                        className="w-20 px-2.5 py-1.5 rounded-xl magrana-input text-xs font-bold text-center"
+                                        title="Cantidad personalizada (usa negativo para restar)"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={!customCoinDelta}
+                                        onClick={async () => {
+                                          await handleGiveBonusCoins(selectedWallet, customCoinDelta);
+                                          showToast(
+                                            customCoinDelta > 0
+                                              ? `+${customCoinDelta} monedas añadidas`
+                                              : `${customCoinDelta} monedas retiradas`
+                                          );
+                                        }}
+                                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                                      >
+                                        Aplicar
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
                                 {/* Dar una carta manualmente */}
                                 <div className="p-4 rounded-xl magrana-well space-y-2.5">
                                   <label className="text-xs font-extrabold text-slate-900 dark:text-white block">
@@ -3395,6 +3523,21 @@ export default function TeacherDashboard() {
                                                 className="w-7 h-7 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-black text-sm flex items-center justify-center cursor-pointer disabled:opacity-40"
                                               >
                                                 +
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={isBusy}
+                                                onClick={() =>
+                                                  handleAdjustStudentCard(
+                                                    selectedWallet.student_key,
+                                                    item.card_id,
+                                                    -item.quantity
+                                                  )
+                                                }
+                                                title="Quitar todas las copias de esta carta"
+                                                className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer disabled:opacity-40 ml-1"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
                                               </button>
                                             </div>
                                           </div>

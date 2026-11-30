@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
-import { Sparkles, Copy, Check, X, Upload } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Sparkles, Copy, Check, X, Upload, RotateCcw } from 'lucide-react';
 import { supabase } from '../utils/supabase';
-import { RARITY_META, type CardRarity } from '../types/edukard';
+import { type CardRarity, type EdukardCard } from '../types/edukard';
 import { HelpGuideButton } from './HelpGuideButton';
-import { sanitizeSvgToDataUrl } from '../utils/imageHelpers';
+import CardVisual from './CardVisual';
+import CardImageInput from './CardImageInput';
 
 interface AiCardDraft {
   title: string;
@@ -12,6 +13,7 @@ interface AiCardDraft {
   icon: string;
   color: string;
   image_url: string | null;
+  image_prompt?: string;
   flash_question: string;
   flash_options: string[];
   flash_correct_index: number;
@@ -24,54 +26,39 @@ interface AiCollectionModalProps {
   onCreated: () => void;
 }
 
-export default function AiCollectionModal({ teacherId, authorName, onClose, onCreated }: AiCollectionModalProps) {
-  const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('');
-  const [tagsInput, setTagsInput] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
-  const [cardCount, setCardCount] = useState(16);
-  const [syllabusText, setSyllabusText] = useState('');
+const DRAFT_KEY = 'edukard_draft_ai_collection_v1';
+
+function loadDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function AiCollectionModal({
+  teacherId,
+  authorName,
+  onClose,
+  onCreated,
+}: AiCollectionModalProps) {
+  const initialDraft = useMemo(() => loadDraft(), []);
+  const previewRef = useRef<HTMLDivElement>(null);
+
+  const [title, setTitle] = useState<string>(initialDraft?.title || '');
+  const [subject, setSubject] = useState<string>(initialDraft?.subject || '');
+  const [tagsInput, setTagsInput] = useState<string>(initialDraft?.tagsInput || '');
+  const [isPublic, setIsPublic] = useState<boolean>(initialDraft?.isPublic ?? true);
+  const [cardCount, setCardCount] = useState<number>(initialDraft?.cardCount || 16);
+  const [syllabusText, setSyllabusText] = useState<string>(initialDraft?.syllabusText || '');
   const [copied, setCopied] = useState(false);
 
-  const [jsonInput, setJsonInput] = useState('');
+  const [jsonInput, setJsonInput] = useState<string>(initialDraft?.jsonInput || '');
+  const [cardImages, setCardImages] = useState<Record<number, string>>(initialDraft?.cardImages || {});
   const [parseError, setParseError] = useState<string | null>(null);
   const [parsedCards, setParsedCards] = useState<AiCardDraft[]>([]);
   const [isSaving, setIsSaving] = useState(false);
-
-  const generatedPrompt = useMemo(() => {
-    const topicLabel = title.trim() || '[NOMBRE DEL TEMA]';
-    const subjectLabel = subject.trim() || '[ASIGNATURA / NIVEL]';
-    const notesBlock = syllabusText.trim()
-      ? `\nTEMARIO / APUNTES DE REFERENCIA:\n"""\n${syllabusText.trim()}\n"""\n`
-      : '';
-
-    return `Actúa como un experto docente y diseñador de juegos de cartas coleccionables (TCG).
-Crea una colección de ${cardCount} cartas coleccionables de temario sobre "${topicLabel}" (${subjectLabel}) para Magrana Edukard.
-${notesBlock}
-REGLAS ESTRICTAS:
-1. Devuelve EXCLUSIVAMENTE un array JSON válido (sin texto antes ni después, sin bloques markdown).
-2. Distribución aproximada de rarezas según importancia del concepto:
-   - ~55% "common" (conceptos básicos/definiciones)
-   - ~25% "rare" (relaciones, procesos o fórmulas)
-   - ~15% "epic" (casos aplicados o distinciones complejas)
-   - ~5% "legendary" (conceptos clave troncales del tema)
-3. Cada objeto del array debe tener exactamente esta estructura:
-{
-  "title": "Nombre corto del concepto (máx 40 caracteres)",
-  "summary": "Descripción clara y concisa del concepto para repasar en 1-2 frases (máx 160 caracteres)",
-  "rarity": "common" | "rare" | "epic" | "legendary",
-  "icon": "un único emoji representativo",
-  "color": "#6366f1",
-  "svg_art": "<svg viewBox='0 0 200 130' xmlns='http://www.w3.org/2000/svg'>...ilustración vectorial vistosa y colorida que represente visualmente este concepto...</svg>"
-}
-4. En "svg_art" dibuja una ilustración limpia y expresiva (usando comillas simples ' dentro del SVG para no romper el JSON, sin <script> ni enlaces externos).`;
-  }, [title, subject, cardCount, syllabusText]);
-
-  const handleCopyPrompt = async () => {
-    await navigator.clipboard.writeText(generatedPrompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const parseCardsFromText = (input: string): { cards: AiCardDraft[]; error: string | null } => {
     const trimmed = input.trim();
@@ -80,11 +67,9 @@ REGLAS ESTRICTAS:
     }
 
     try {
-      // 1. Si viene dentro de un bloque ```json ... ``` o ``` ... ```, extraerlo
       const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
       let candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
 
-      // 2. Si hay texto conversacional antes o después del JSON, recortar al primer [ o { hasta el último ] o }
       const firstBracket = candidate.indexOf('[');
       const firstBrace = candidate.indexOf('{');
       let startIdx = -1;
@@ -102,7 +87,6 @@ REGLAS ESTRICTAS:
         candidate = candidate.slice(startIdx, endIdx + 1);
       }
 
-      // 3. Limpiar comas finales inválidas (,] o ,})
       candidate = candidate.replace(/,\s*([}\]])/g, '$1');
 
       const raw = JSON.parse(candidate);
@@ -136,16 +120,15 @@ REGLAS ESTRICTAS:
         const opts =
           Array.isArray(rawOpts) && rawOpts.length >= 2
             ? rawOpts.slice(0, 4).map(String)
-            : ['Verdadero', 'Falso'];
-        const correctIdx = Math.max(
-          0,
-          Math.min(opts.length - 1, Number(item.flash_correct_index ?? item.correct_index ?? 0) || 0)
-        );
+            : [];
+        const correctIdx =
+          opts.length > 0
+            ? Math.max(0, Math.min(opts.length - 1, Number(item.flash_correct_index ?? item.correct_index ?? 0) || 0))
+            : 0;
         const rawImg = typeof item.image_url === 'string' ? item.image_url.trim() : '';
-        const svgImg = typeof item.svg_art === 'string' ? sanitizeSvgToDataUrl(item.svg_art) : null;
         const resolvedImg =
-          svgImg ||
-          (rawImg.startsWith('https://') || rawImg.startsWith('data:image/') ? rawImg : null);
+          rawImg.startsWith('https://') || rawImg.startsWith('data:image/') ? rawImg : null;
+
         return {
           title: String(item.title || item.titulo || item.name || `Concepto ${idx + 1}`)
             .trim()
@@ -157,10 +140,12 @@ REGLAS ESTRICTAS:
           icon: String(item.icon || item.icono || '📘').trim().slice(0, 4),
           color: String(item.color || '#6366f1').trim(),
           image_url: resolvedImg,
-          flash_question: item.flash_question || item.question || item.pregunta
-            ? String(item.flash_question || item.question || item.pregunta).trim()
-            : '',
-          flash_options: Array.isArray(rawOpts) && rawOpts.length >= 2 ? rawOpts.slice(0, 4).map(String) : [],
+          image_prompt: typeof item.image_prompt === 'string' ? item.image_prompt.trim() : undefined,
+          flash_question:
+            item.flash_question || item.question || item.pregunta
+              ? String(item.flash_question || item.question || item.pregunta).trim()
+              : '',
+          flash_options: opts,
           flash_correct_index: correctIdx,
         };
       });
@@ -172,6 +157,87 @@ REGLAS ESTRICTAS:
         error: 'JSON no válido o incompleto. Asegúrate de copiar todo el bloque [...] que devolvió la IA.',
       };
     }
+  };
+
+  // Auto-parsear si había borrador guardado
+  useEffect(() => {
+    if (initialDraft?.jsonInput) {
+      const { cards, error } = parseCardsFromText(initialDraft.jsonInput);
+      setParsedCards(cards);
+      setParseError(error);
+    }
+  }, []);
+
+  // Autoguardar borrador en localStorage para no perder nada al cerrar el modal
+  useEffect(() => {
+    try {
+      const hasContent = Boolean(title.trim() || subject.trim() || tagsInput.trim() || syllabusText.trim() || jsonInput.trim());
+      if (hasContent) {
+        localStorage.setItem(
+          DRAFT_KEY,
+          JSON.stringify({
+            title,
+            subject,
+            tagsInput,
+            isPublic,
+            cardCount,
+            syllabusText,
+            jsonInput,
+            cardImages,
+          })
+        );
+      }
+    } catch {
+      // ignore quota errors
+    }
+  }, [title, subject, tagsInput, isPublic, cardCount, syllabusText, jsonInput, cardImages]);
+
+  const handleClearDraft = () => {
+    localStorage.removeItem(DRAFT_KEY);
+    setTitle('');
+    setSubject('');
+    setTagsInput('');
+    setIsPublic(true);
+    setCardCount(16);
+    setSyllabusText('');
+    setJsonInput('');
+    setCardImages({});
+    setParsedCards([]);
+    setParseError(null);
+  };
+
+  const generatedPrompt = useMemo(() => {
+    const topicLabel = title.trim() || '[NOMBRE DEL TEMA]';
+    const subjectLabel = subject.trim() || '[ASIGNATURA / NIVEL]';
+    const notesBlock = syllabusText.trim()
+      ? `\nTEMARIO / APUNTES DE REFERENCIA:\n"""\n${syllabusText.trim()}\n"""\n`
+      : '';
+
+    return `Actúa como un experto docente y diseñador de juegos de cartas coleccionables (TCG).
+Crea una colección de ${cardCount} cartas coleccionables de temario sobre "${topicLabel}" (${subjectLabel}) para Magrana Edukard.
+${notesBlock}
+REGLAS ESTRICTAS:
+1. Devuelve EXCLUSIVAMENTE un array JSON válido (sin texto antes ni después, sin bloques markdown).
+2. Distribución aproximada de rarezas según importancia del concepto:
+   - ~55% "common" (conceptos básicos/definiciones)
+   - ~25% "rare" (relaciones, procesos o fórmulas)
+   - ~15% "epic" (casos aplicados o distinciones complejas)
+   - ~5% "legendary" (conceptos clave troncales del tema)
+3. Cada objeto del array debe tener exactamente esta estructura:
+{
+  "title": "Nombre corto del concepto (máx 40 caracteres)",
+  "summary": "Descripción clara y concisa del concepto para repasar en 1-2 frases (máx 160 caracteres)",
+  "rarity": "common" | "rare" | "epic" | "legendary",
+  "icon": "un único emoji representativo",
+  "color": "#6366f1",
+  "image_prompt": "Descripción visual corta en español para generar la ilustración de esta carta (sin texto en la imagen)"
+}`;
+  }, [title, subject, cardCount, syllabusText]);
+
+  const handleCopyPrompt = async () => {
+    await navigator.clipboard.writeText(generatedPrompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleJsonChange = (val: string) => {
@@ -195,6 +261,11 @@ REGLAS ESTRICTAS:
     const { cards, error } = parseCardsFromText(jsonInput);
     setParsedCards(cards);
     setParseError(error);
+    if (cards.length > 0) {
+      setTimeout(() => {
+        previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
   };
 
   const handleSaveCollection = async () => {
@@ -203,7 +274,7 @@ REGLAS ESTRICTAS:
       return;
     }
     if (parsedCards.length === 0) {
-      setParseError('Primero pega y valida el JSON de las cartas.');
+      setParseError('Primero pega el JSON de las cartas.');
       return;
     }
 
@@ -233,7 +304,6 @@ REGLAS ESTRICTAS:
         .select()
         .single();
 
-      // Fallback si SQL v3 aún no se ha ejecutado (sin columnas tags/author_name)
       if (colErr && /column|tags|author_name/i.test(colErr.message || '')) {
         const retry = await supabase
           .from('edukard_collections')
@@ -252,7 +322,7 @@ REGLAS ESTRICTAS:
 
       if (colErr || !col) throw colErr || new Error('No se pudo crear la colección');
 
-      const rows = parsedCards.map((c) => ({
+      const rows = parsedCards.map((c, idx) => ({
         teacher_id: teacherId,
         collection_id: col.id,
         kind: 'study',
@@ -261,7 +331,7 @@ REGLAS ESTRICTAS:
         rarity: c.rarity,
         icon: c.icon,
         color: c.color,
-        image_url: c.image_url,
+        image_url: cardImages[idx] || c.image_url || null,
         flash_question: c.flash_question || null,
         flash_options: c.flash_options,
         flash_correct_index: c.flash_correct_index,
@@ -281,6 +351,7 @@ REGLAS ESTRICTAS:
       }
       if (cardsErr) throw cardsErr;
 
+      localStorage.removeItem(DRAFT_KEY);
       onCreated();
       onClose();
     } catch (err: any) {
@@ -297,7 +368,7 @@ REGLAS ESTRICTAS:
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl magrana-modal p-6 space-y-5"
+        className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl magrana-modal p-6 space-y-5"
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-4">
           <div className="flex items-center gap-2.5">
@@ -309,22 +380,26 @@ REGLAS ESTRICTAS:
                 Crear Colección de Temario con IA
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Genera el prompt con tu temario, pégalo en ChatGPT o Gemini y trae el JSON de vuelta.
+                Tu borrador se guarda automáticamente si sales del modal. Luego puedes pegar imágenes con Ctrl+V carta a carta.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
             <HelpGuideButton
-              title="Cómo crear cartas con IA"
-              subtitle="En 2 pasos sin coste de API."
+              title="Cómo crear cartas e imágenes con IA"
+              subtitle="Mismo flujo rápido que en Actimagen."
               items={[
                 {
-                  label: 'Paso 1 · Copia el prompt',
-                  description: 'Rellena el tema, pega tus apuntes y pulsa «Copiar Prompt». Pégalo en ChatGPT, Gemini o Claude.',
+                  label: 'Paso 1 · Copia el prompt del mazo',
+                  description: 'Rellena el tema, pega tus apuntes y pulsa «Copiar Prompt» en ChatGPT o Gemini.',
                 },
                 {
                   label: 'Paso 2 · Pega el JSON',
-                  description: 'Copia el bloque JSON que te devuelva la IA, pégalo abajo y pulsa «Previsualizar cartas» antes de guardar.',
+                  description: 'Al pegar el JSON, las cartas TCG aparecen automáticamente abajo.',
+                },
+                {
+                  label: 'Paso 3 · Imágenes (como en Actimagen)',
+                  description: 'En cada carta tienes «Prompt img» para generar su ilustración en ChatGPT/Gemini y luego pegarla aquí con Ctrl+V.',
                 },
               ]}
             />
@@ -332,6 +407,7 @@ REGLAS ESTRICTAS:
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              title="Cerrar (se conserva tu borrador)"
             >
               <X className="w-5 h-5" />
             </button>
@@ -448,8 +524,8 @@ REGLAS ESTRICTAS:
         </div>
 
         {/* Paso 2: Pegar JSON */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
               Paso 2 · Pega aquí la respuesta JSON de la IA
             </span>
@@ -477,63 +553,91 @@ REGLAS ESTRICTAS:
           )}
 
           {parsedCards.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                ✅ {parsedCards.length} cartas listas para importar:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
-                {parsedCards.map((c, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2.5 rounded-xl magrana-well flex items-start gap-2.5"
-                  >
-                    {c.image_url ? (
-                      <img
-                        src={c.image_url}
-                        alt={c.title}
-                        className="w-14 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                      />
-                    ) : (
-                      <span className="text-lg shrink-0">{c.icon}</span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {c.title}
-                        </span>
-                        <span
-                          className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[c.rarity].badge}`}
-                        >
-                          {RARITY_META[c.rarity].label}
-                        </span>
+            <div ref={previewRef} className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                  ✅ {parsedCards.length} cartas TCG listas · Puedes añadirles imagen ahora (Prompt img → Ctrl+V) o después editando la colección:
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[420px] overflow-y-auto pr-1">
+                {parsedCards.map((c, idx) => {
+                  const previewCard: EdukardCard = {
+                    id: `draft-${idx}`,
+                    teacher_id: teacherId,
+                    collection_id: null,
+                    room_id: null,
+                    kind: 'study',
+                    title: c.title,
+                    summary: c.summary,
+                    rarity: c.rarity,
+                    icon: c.icon,
+                    color: c.color,
+                    image_url: cardImages[idx] || c.image_url || null,
+                    flash_question: null,
+                    flash_options: [],
+                    flash_correct_index: 0,
+                    requirement_type: 'none',
+                    requirement_card_id: null,
+                    requirement_rarity: null,
+                    requirement_count: 0,
+                    consume_requirements: true,
+                    requires_teacher_validation: false,
+                    is_active: true,
+                  };
+                  return (
+                    <div key={idx} className="space-y-2 p-2.5 rounded-xl magrana-well">
+                      <div className="max-w-[200px] mx-auto">
+                        <CardVisual card={previewCard} compact />
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 mt-0.5">
-                        {c.summary}
-                      </p>
+                      <CardImageInput
+                        compact
+                        value={cardImages[idx] || c.image_url || ''}
+                        onChange={(url) =>
+                          setCardImages((prev) => ({
+                            ...prev,
+                            [idx]: url,
+                          }))
+                        }
+                        cardTitle={c.title}
+                        cardSummary={c.summary}
+                        customImagePrompt={c.image_prompt}
+                      />
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
 
-        <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700">
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={handleClearDraft}
+            className="px-3 py-2 rounded-xl text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            title="Vaciar formulario y borrar borrador"
           >
-            Cancelar
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Limpiar borrador</span>
           </button>
-          <button
-            type="button"
-            disabled={isSaving || parsedCards.length === 0}
-            onClick={handleSaveCollection}
-            className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shadow-sm"
-          >
-            {isSaving ? 'Guardando...' : `Guardar colección (${parsedCards.length} cartas)`}
-          </button>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Cerrar (guardar borrador)
+            </button>
+            <button
+              type="button"
+              disabled={isSaving || parsedCards.length === 0}
+              onClick={handleSaveCollection}
+              className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+            >
+              {isSaving ? 'Guardando...' : `Guardar colección (${parsedCards.length} cartas)`}
+            </button>
+          </div>
         </div>
       </div>
     </div>

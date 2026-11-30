@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Plus, Trash2, ArrowLeft, ArrowRight, Sparkles, Copy, Check, X, HelpCircle,
+  Plus, Trash2, ArrowLeft, ArrowRight, Sparkles, Copy, Check, X, HelpCircle, Edit3,
 } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import { HelpGuideButton } from './HelpGuideButton';
@@ -19,37 +19,87 @@ interface QuestionDraft {
   correct_index: number;
 }
 
+const QBANK_DRAFT_KEY = 'edukard_draft_qbank_v1';
+
+function loadQBankDraft() {
+  try {
+    const raw = localStorage.getItem(QBANK_DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function QuestionBankManager({
   teacherId,
   banks,
   questionCounts,
   onBanksChanged,
 }: QuestionBankManagerProps) {
+  const initDraft = useMemo(() => loadQBankDraft(), []);
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<EdukardQuestion[]>([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
 
-  // Create bank form
-  const [showNewBankForm, setShowNewBankForm] = useState(false);
-  const [newBankTitle, setNewBankTitle] = useState('');
-  const [newBankSubject, setNewBankSubject] = useState('');
-  const [newBankDesc, setNewBankDesc] = useState('');
+  // Create bank form (draft persisted)
+  const [showNewBankForm, setShowNewBankForm] = useState<boolean>(
+    Boolean(initDraft?.newBankTitle || initDraft?.newBankSubject)
+  );
+  const [newBankTitle, setNewBankTitle] = useState<string>(initDraft?.newBankTitle || '');
+  const [newBankSubject, setNewBankSubject] = useState<string>(initDraft?.newBankSubject || '');
+  const [newBankDesc, setNewBankDesc] = useState<string>(initDraft?.newBankDesc || '');
 
-  // Manual question form
+  // Edit bank form
+  const [editingBank, setEditingBank] = useState(false);
+  const [editBankTitle, setEditBankTitle] = useState('');
+  const [editBankSubject, setEditBankSubject] = useState('');
+
+  // Manual question form (draft persisted)
   const [showManualForm, setShowManualForm] = useState(false);
-  const [qText, setQText] = useState('');
-  const [qOptions, setQOptions] = useState<string[]>(['', '', '', '']);
-  const [qCorrectIdx, setQCorrectIdx] = useState(0);
+  const [qText, setQText] = useState<string>(initDraft?.qText || '');
+  const [qOptions, setQOptions] = useState<string[]>(
+    Array.isArray(initDraft?.qOptions) && initDraft.qOptions.length === 4
+      ? initDraft.qOptions
+      : ['', '', '', '']
+  );
+  const [qCorrectIdx, setQCorrectIdx] = useState<number>(initDraft?.qCorrectIdx || 0);
 
-  // AI bulk import
+  // Edit existing question
+  const [editingQId, setEditingQId] = useState<string | null>(null);
+  const [editQText, setEditQText] = useState('');
+  const [editQOptions, setEditQOptions] = useState<string[]>(['', '', '', '']);
+  const [editQCorrectIdx, setEditQCorrectIdx] = useState(0);
+
+  // AI bulk import (draft persisted)
   const [showAiImport, setShowAiImport] = useState(false);
-  const [aiCount, setAiCount] = useState(15);
-  const [aiNotes, setAiNotes] = useState('');
+  const [aiCount, setAiCount] = useState<number>(initDraft?.aiCount || 15);
+  const [aiNotes, setAiNotes] = useState<string>(initDraft?.aiNotes || '');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [jsonInput, setJsonInput] = useState('');
+  const [jsonInput, setJsonInput] = useState<string>(initDraft?.jsonInput || '');
   const [parsedDrafts, setParsedDrafts] = useState<QuestionDraft[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        QBANK_DRAFT_KEY,
+        JSON.stringify({
+          newBankTitle,
+          newBankSubject,
+          newBankDesc,
+          qText,
+          qOptions,
+          qCorrectIdx,
+          aiCount,
+          aiNotes,
+          jsonInput,
+        })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [newBankTitle, newBankSubject, newBankDesc, qText, qOptions, qCorrectIdx, aiCount, aiNotes, jsonInput]);
 
   const selectedBank = banks.find((b) => b.id === selectedBankId) || null;
 
@@ -143,6 +193,41 @@ export default function QuestionBankManager({
     await supabase.from('edukard_questions').delete().eq('id', questionId);
     await loadQuestions(selectedBankId);
     onBanksChanged();
+  };
+
+  const handleSaveBankEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBankId || !editBankTitle.trim()) return;
+    await supabase
+      .from('edukard_question_banks')
+      .update({
+        title: editBankTitle.trim(),
+        subject: editBankSubject.trim(),
+      })
+      .eq('id', selectedBankId);
+    setEditingBank(false);
+    onBanksChanged();
+  };
+
+  const handleSaveQuestionEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBankId || !editingQId || !editQText.trim()) return;
+    const cleanOpts = editQOptions.map((o) => o.trim()).filter(Boolean);
+    if (cleanOpts.length < 2) {
+      alert('Introduce al menos 2 opciones de respuesta.');
+      return;
+    }
+    const safeCorrect = Math.max(0, Math.min(cleanOpts.length - 1, editQCorrectIdx));
+    await supabase
+      .from('edukard_questions')
+      .update({
+        question: editQText.trim(),
+        options: cleanOpts,
+        correct_index: safeCorrect,
+      })
+      .eq('id', editingQId);
+    setEditingQId(null);
+    await loadQuestions(selectedBankId);
   };
 
   const aiPrompt = useMemo(() => {
@@ -483,15 +568,64 @@ REGLAS ESTRICTAS:
         </div>
       </div>
 
-      {/* Cabecera del banco */}
-      <div className="magrana-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black text-slate-900 dark:text-white">{selectedBank.title}</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {selectedBank.subject || 'General'} · {questions.length}{' '}
-            {questions.length === 1 ? 'pregunta' : 'preguntas'} en este banco
-          </p>
-        </div>
+      {/* Cabecera del banco (con edición inline) */}
+      <div className="magrana-card rounded-2xl px-5 py-4">
+        {editingBank ? (
+          <form onSubmit={handleSaveBankEdit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <input
+              type="text"
+              required
+              value={editBankTitle}
+              onChange={(e) => setEditBankTitle(e.target.value)}
+              placeholder="Nombre del banco"
+              className="sm:col-span-5 px-3 py-2 rounded-xl magrana-input text-xs font-bold"
+            />
+            <input
+              type="text"
+              value={editBankSubject}
+              onChange={(e) => setEditBankSubject(e.target.value)}
+              placeholder="Asignatura / Curso"
+              className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs"
+            />
+            <div className="sm:col-span-3 flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingBank(false)}
+                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Guardar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">{selectedBank.title}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {selectedBank.subject || 'General'} · {questions.length}{' '}
+                {questions.length === 1 ? 'pregunta' : 'preguntas'} en este banco
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditBankTitle(selectedBank.title);
+                setEditBankSubject(selectedBank.subject || '');
+                setEditingBank(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Editar banco</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Formulario importar con IA */}
@@ -676,34 +810,105 @@ REGLAS ESTRICTAS:
           <div className="space-y-2.5">
             {questions.map((q, i) => (
               <div key={q.id} className="p-3.5 rounded-xl magrana-well space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                    {i + 1}. {q.question}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteQuestion(q.id)}
-                    title="Eliminar pregunta"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {(q.options || []).map((opt, idx) => (
-                    <div
-                      key={idx}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
-                        idx === q.correct_index
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-white/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <strong>{String.fromCharCode(65 + idx)}.</strong> {opt}
-                      {idx === q.correct_index ? ' ✓' : ''}
+                {editingQId === q.id ? (
+                  <form onSubmit={handleSaveQuestionEdit} className="space-y-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={editQText}
+                      onChange={(e) => setEditQText(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {editQOptions.map((opt, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name={`edit_q_correct_${q.id}`}
+                            checked={editQCorrectIdx === idx}
+                            onChange={() => setEditQCorrectIdx(idx)}
+                            className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                          />
+                          <input
+                            type="text"
+                            required={idx < 2}
+                            value={opt}
+                            onChange={(e) => {
+                              const next = [...editQOptions];
+                              next[idx] = e.target.value;
+                              setEditQOptions(next);
+                            }}
+                            placeholder={`Opción ${String.fromCharCode(65 + idx)}`}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingQId(null)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Guardar pregunta
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                        {i + 1}. {q.question}
+                      </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQId(q.id);
+                            setEditQText(q.question);
+                            const opts = Array.isArray(q.options) ? [...q.options] : [];
+                            while (opts.length < 4) opts.push('');
+                            setEditQOptions(opts.slice(0, 4));
+                            setEditQCorrectIdx(q.correct_index || 0);
+                          }}
+                          title="Editar pregunta"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-500/10 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteQuestion(q.id)}
+                          title="Eliminar pregunta"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {(q.options || []).map((opt, idx) => (
+                        <div
+                          key={idx}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                            idx === q.correct_index
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-white/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <strong>{String.fromCharCode(65 + idx)}.</strong> {opt}
+                          {idx === q.correct_index ? ' ✓' : ''}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
