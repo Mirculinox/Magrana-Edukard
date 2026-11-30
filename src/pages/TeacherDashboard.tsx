@@ -36,6 +36,7 @@ export default function TeacherDashboard() {
         classNames: string[];
         students: number;
         pendingRedemptions: number;
+        latestPending?: { studentName: string; cardTitle: string } | null;
         privileges: number;
       }
     >
@@ -248,7 +249,12 @@ export default function TeacherDashboard() {
           supabase.from('edukard_room_collections').select('room_id').in('room_id', roomIds),
           supabase.from('edukard_class_links').select('room_id, class_id').in('room_id', roomIds),
           supabase.from('edukard_wallets').select('room_id').in('room_id', roomIds),
-          supabase.from('edukard_redemptions').select('room_id').in('room_id', roomIds).eq('status', 'pending'),
+          supabase
+            .from('edukard_redemptions')
+            .select('room_id, student_name, card_title')
+            .in('room_id', roomIds)
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false }),
           supabase.from('edukard_cards').select('room_id, is_active').in('room_id', roomIds).eq('kind', 'privilege'),
         ]);
 
@@ -260,6 +266,7 @@ export default function TeacherDashboard() {
             classNames: [],
             students: 0,
             pendingRedemptions: 0,
+            latestPending: null,
             privileges: 0,
           };
         });
@@ -271,7 +278,15 @@ export default function TeacherDashboard() {
           if (nextSummaries[row.room_id]) nextSummaries[row.room_id].students += 1;
         });
         (sumPending.data || []).forEach((row: any) => {
-          if (nextSummaries[row.room_id]) nextSummaries[row.room_id].pendingRedemptions += 1;
+          const s = nextSummaries[row.room_id];
+          if (!s) return;
+          s.pendingRedemptions += 1;
+          if (!s.latestPending) {
+            s.latestPending = {
+              studentName: row.student_name || 'Alumno',
+              cardTitle: row.card_title || 'Privilegio',
+            };
+          }
         });
         (sumPrivs.data || []).forEach((row: any) => {
           if (nextSummaries[row.room_id] && row.is_active !== false) {
@@ -1518,12 +1533,20 @@ export default function TeacherDashboard() {
                         privileges: 0,
                       };
                       return (
-                        <button
+                        <div
                           key={r.id}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           onClick={() => {
                             setSelectedRoomId(r.id);
                             setRoomSubTab('collections');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedRoomId(r.id);
+                              setRoomSubTab('collections');
+                            }
                           }}
                           className="magrana-card rounded-2xl p-5 text-left hover:border-amber-500/60 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
                         >
@@ -1540,19 +1563,11 @@ export default function TeacherDashboard() {
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {r.subject && (
-                                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                    {r.subject}
-                                  </span>
-                                )}
-                                {summary.pendingRedemptions > 0 && (
-                                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
-                                    🔔 {summary.pendingRedemptions}{' '}
-                                    {summary.pendingRedemptions === 1 ? 'canje pendiente' : 'canjes pendientes'}
-                                  </span>
-                                )}
-                              </div>
+                              {r.subject && (
+                                <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                  {r.subject}
+                                </span>
+                              )}
                             </div>
 
                             {/* Mini KPIs 2x2 */}
@@ -1597,6 +1612,49 @@ export default function TeacherDashboard() {
                               </div>
                             </div>
 
+                            {/* Estado de canjes de privilegios */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedRoomId(r.id);
+                                setRoomSubTab('students');
+                              }}
+                              className={`w-full text-left px-3 py-2 rounded-xl border transition cursor-pointer ${
+                                summary.pendingRedemptions > 0
+                                  ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700/60 hover:bg-amber-100/80 dark:hover:bg-amber-950/50'
+                                  : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-[11px] font-extrabold ${
+                                    summary.pendingRedemptions > 0
+                                      ? 'text-amber-900 dark:text-amber-300'
+                                      : 'text-emerald-800 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {summary.pendingRedemptions > 0
+                                    ? `🔔 ${summary.pendingRedemptions} ${
+                                        summary.pendingRedemptions === 1
+                                          ? 'canje por validar'
+                                          : 'canjes por validar'
+                                      }`
+                                    : '✓ Sin canjes pendientes'}
+                                </span>
+                                {summary.pendingRedemptions > 0 && (
+                                  <span className="text-[10px] font-black text-amber-700 dark:text-amber-300">
+                                    Revisar →
+                                  </span>
+                                )}
+                              </div>
+                              {summary.pendingRedemptions > 0 && summary.latestPending && (
+                                <p className="text-[11px] text-amber-800/90 dark:text-amber-200/80 truncate mt-0.5">
+                                  {summary.latestPending.studentName} · «{summary.latestPending.cardTitle}»
+                                </p>
+                              )}
+                            </button>
+
                             {/* Clases vinculadas */}
                             <div className="text-[11px] font-semibold truncate">
                               {summary.classes > 0 ? (
@@ -1624,7 +1682,7 @@ export default function TeacherDashboard() {
                               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                             </span>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
