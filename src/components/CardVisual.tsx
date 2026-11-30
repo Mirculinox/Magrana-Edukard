@@ -69,10 +69,22 @@ export default function CardVisual({
             {isLockedInAlbum ? '❓' : card.icon || '🃏'}
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 block">
-              {card.kind === 'study' ? '📚 Temario' : card.kind === 'privilege' ? '⭐ Privilegio' : '⚔️ Arena'}
-            </span>
-            <h4 className="text-sm font-extrabold text-white leading-tight break-words">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                {card.kind === 'study' ? '📚 Temario' : card.kind === 'privilege' ? '⭐ Privilegio' : '⚔️ Arena'}
+              </span>
+              {card.kind === 'privilege' && card.scope_label && (
+                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
+                  {card.scope_label}
+                </span>
+              )}
+              {card.kind === 'privilege' && card.effect_type === 'coins' && (card.effect_coins || 0) > 0 && (
+                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 border border-amber-400/35">
+                  +{card.effect_coins} 🪙 auto
+                </span>
+              )}
+            </div>
+            <h4 className="text-sm font-extrabold text-white leading-tight break-words mt-0.5">
               {isLockedInAlbum ? 'Carta sin descubrir' : card.title}
             </h4>
           </div>

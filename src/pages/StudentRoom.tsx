@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import confetti from 'canvas-confetti';
-import { Coins, Layers, BookOpen, PackageOpen, CheckCircle2, X } from 'lucide-react';
+import { Coins, Layers, BookOpen, PackageOpen, CheckCircle2, X, AlertTriangle, Flame } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import CardVisual from '../components/CardVisual';
 import {
   RARITY_META,
+  type CardRarity,
   type EdukardRoom,
+  type EdukardCollection,
   type EdukardCard,
   type EdukardWallet,
   type EdukardInventoryItem,
@@ -25,6 +27,64 @@ interface DrawnCard {
   is_new: boolean;
 }
 
+const RARITY_RANK: Record<CardRarity, number> = {
+  common: 1,
+  rare: 2,
+  epic: 3,
+  legendary: 4,
+};
+
+/**
+ * Calcula una preselección automática inteligente de `needed` cartas de temario a sacrificar:
+ * 1) Prioriza copias repetidas (qty > 1) preservando al menos 1 copia de cada carta mientras sea posible.
+ * 2) Ordena de menor a mayor rareza (Común -> Rara -> Épica -> Legendaria) para proteger cartas valiosas.
+ */
+function computeSmartSacrifice(
+  eligibleCards: Array<{ card: EdukardCard; qty: number }>,
+  needed: number
+): Record<string, number> {
+  const picked: Record<string, number> = {};
+  if (needed <= 0) return picked;
+
+  let remaining = needed;
+
+  // Pasada 1: solo excedente repetido (qty - 1), ordenando por menor rareza primero
+  const withSurplus = [...eligibleCards]
+    .filter((item) => item.qty > 1)
+    .sort((a, b) => {
+      const rDiff = (RARITY_RANK[a.card.rarity] || 4) - (RARITY_RANK[b.card.rarity] || 4);
+      if (rDiff !== 0) return rDiff;
+      return b.qty - a.qty;
+    });
+
+  for (const item of withSurplus) {
+    if (remaining <= 0) break;
+    const take = Math.min(item.qty - 1, remaining);
+    if (take > 0) {
+      picked[item.card.id] = (picked[item.card.id] || 0) + take;
+      remaining -= take;
+    }
+  }
+
+  // Pasada 2: si aún faltan, consumir últimas copias de menor a mayor rareza
+  if (remaining > 0) {
+    const byRarity = [...eligibleCards].sort(
+      (a, b) => (RARITY_RANK[a.card.rarity] || 4) - (RARITY_RANK[b.card.rarity] || 4)
+    );
+    for (const item of byRarity) {
+      if (remaining <= 0) break;
+      const already = picked[item.card.id] || 0;
+      const avail = item.qty - already;
+      if (avail <= 0) continue;
+      const take = Math.min(avail, remaining);
+      picked[item.card.id] = already + take;
+      remaining -= take;
+    }
+  }
+
+  return picked;
+}
+
 export default function StudentRoom() {
   const { code } = useParams<{ code: string }>();
   const [searchParams] = useSearchParams();
@@ -40,14 +100,19 @@ export default function StudentRoom() {
   });
   const [nameInput, setNameInput] = useState(studentName);
 
+  // Identidad canónica: prioriza uid:<magrana_uid> para que un mismo alumno en Biología y Matemáticas
+  // comparta SIEMPRE una única cartera y álbum dentro de la misma gamificación.
   const studentKey = useMemo(() => {
-    if (urlMagranaStudentId) return `mag:${urlMagranaStudentId}`;
     if (urlMagranaUid) return `uid:${urlMagranaUid}`;
+    if (urlMagranaStudentId) return `mag:${urlMagranaStudentId}`;
     const norm = studentName.trim().toLowerCase().replace(/\s+/g, '_');
     return norm ? `guest:${norm}` : '';
-  }, [urlMagranaStudentId, urlMagranaUid, studentName]);
+  }, [urlMagranaUid, urlMagranaStudentId, studentName]);
 
   const [room, setRoom] = useState<EdukardRoom | null>(null);
+  const [activeCollections, setActiveCollections] = useState<EdukardCollection[]>([]);
+  const [selectedPackCollectionId, setSelectedPackCollectionId] = useState<string>('mixed');
+  const [albumCollectionFilter, setAlbumCollectionFilter] = useState<string>('all');
   const [allCards, setAllCards] = useState<EdukardCard[]>([]);
   const [wallet, setWallet] = useState<EdukardWallet | null>(null);
   const [inventory, setInventory] = useState<EdukardInventoryItem[]>([]);
@@ -63,12 +128,13 @@ export default function StudentRoom() {
   const [studyCard, setStudyCard] = useState<EdukardCard | null>(null);
   const [studyPickedOpt, setStudyPickedOpt] = useState<number | null>(null);
 
-  // Play Card + Flash Gate Modal
+  // Play Card Flow (Paso 1: Validar/ajustar sacrificio -> Paso 2: Pregunta Flash con riesgo real)
   const [playingCard, setPlayingCard] = useState<EdukardCard | null>(null);
+  const [playStep, setPlayStep] = useState<'sacrifice' | 'flash' | 'confirm'>('sacrifice');
+  const [sacrificeSelection, setSacrificeSelection] = useState<Record<string, number>>({});
   const [playFlashCard, setPlayFlashCard] = useState<EdukardCard | null>(null);
-  const [playFlashPicked, setPlayFlashPicked] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playResultBanner, setPlayResultBanner] = useState<string | null>(null);
+  const [playResultBanner, setPlayResultBanner] = useState<{ kind: 'success' | 'danger'; text: string } | null>(null);
 
   const loadRoomData = useCallback(async () => {
     if (!cleanCode) return;
@@ -94,12 +160,25 @@ export default function StudentRoom() {
         .eq('room_id', roomRow.id);
       const colIds = (rcRows || []).map((x: any) => x.collection_id);
 
-      const [privRes, studyRes] = await Promise.all([
+      const [privRes, studyRes, colsRes] = await Promise.all([
         supabase.from('edukard_cards').select('*').eq('room_id', roomRow.id).eq('is_active', true),
         colIds.length > 0
           ? supabase.from('edukard_cards').select('*').in('collection_id', colIds).eq('is_active', true)
           : Promise.resolve({ data: [] }),
+        colIds.length > 0
+          ? supabase.from('edukard_collections').select('*').in('id', colIds).order('title', { ascending: true })
+          : Promise.resolve({ data: [] }),
       ]);
+
+      const loadedCols = (colsRes.data || []) as EdukardCollection[];
+      setActiveCollections(loadedCols);
+      if (loadedCols.length === 1) {
+        setSelectedPackCollectionId(loadedCols[0].id);
+      } else {
+        setSelectedPackCollectionId((prev) =>
+          prev !== 'mixed' && loadedCols.some((c) => c.id === prev) ? prev : 'mixed'
+        );
+      }
 
       const merged = [...((studyRes.data || []) as EdukardCard[]), ...((privRes.data || []) as EdukardCard[])];
       setAllCards(merged);
@@ -121,7 +200,7 @@ export default function StudentRoom() {
             .eq('room_id', roomRow.id)
             .eq('student_key', studentKey)
             .order('created_at', { ascending: false })
-            .limit(15),
+            .limit(20),
         ]);
         setInventory((invRes.data || []) as EdukardInventoryItem[]);
         setRedemptions((redRes.data || []) as EdukardRedemption[]);
@@ -164,6 +243,23 @@ export default function StudentRoom() {
     return studyCards.filter((c) => Boolean(invByCardId[c.id]?.ever_owned)).length;
   }, [studyCards, invByCardId]);
 
+  const getEligibleStudyCardsForPrivilege = useCallback(
+    (card: EdukardCard): Array<{ card: EdukardCard; qty: number }> => {
+      return studyCards
+        .filter((sc) => {
+          const qty = invByCardId[sc.id]?.quantity || 0;
+          if (qty <= 0) return false;
+          if (card.scope_collection_id && sc.collection_id !== card.scope_collection_id) return false;
+          if (card.requirement_type === 'rarity_count' && card.requirement_rarity && sc.rarity !== card.requirement_rarity) {
+            return false;
+          }
+          return true;
+        })
+        .map((sc) => ({ card: sc, qty: invByCardId[sc.id]?.quantity || 0 }));
+    },
+    [studyCards, invByCardId]
+  );
+
   const evaluateCardRequirement = (card: EdukardCard): { canPlay: boolean; label: string | null } => {
     const ownedQty = invByCardId[card.id]?.quantity || 0;
     if (ownedQty < 1) return { canPlay: false, label: null };
@@ -184,11 +280,18 @@ export default function StudentRoom() {
         label: `Destruye esta + ${card.requirement_count}x «${reqCard?.title || 'Carta requerida'}» (tienes ${have}/${card.requirement_count})`,
       };
     }
-    if (card.requirement_type === 'collection_count' && card.requirement_count > 0) {
-      const ok = totalOwnedStudyCopies >= card.requirement_count;
+    if ((card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') && card.requirement_count > 0) {
+      const eligible = getEligibleStudyCardsForPrivilege(card);
+      const have = eligible.reduce((sum, x) => sum + x.qty, 0);
+      const ok = have >= card.requirement_count;
+      const scopeSuffix = card.scope_label ? ` de ${card.scope_label}` : '';
+      const raritySuffix =
+        card.requirement_type === 'rarity_count' && card.requirement_rarity
+          ? ` (${RARITY_META[card.requirement_rarity].label})`
+          : '';
       return {
         canPlay: ok,
-        label: `Destruye esta + ${card.requirement_count} cartas de temario (tienes ${totalOwnedStudyCopies}/${card.requirement_count})`,
+        label: `Sacrifica ${card.requirement_count} cartas de temario${raritySuffix}${scopeSuffix} (tienes ${have}/${card.requirement_count})`,
       };
     }
     return { canPlay: true, label: 'Al jugarla, esta carta se destruye' };
@@ -196,15 +299,40 @@ export default function StudentRoom() {
 
   const handleOpenPack = async () => {
     if (!room || !studentKey || isOpeningPack) return;
+    if (studyCards.length === 0) {
+      alert('El docente aún no ha activado ninguna colección de temario en esta sala.');
+      return;
+    }
     setIsOpeningPack(true);
     setDrawnCards(null);
     try {
-      const { data, error } = await supabase.rpc('edukard_open_pack', {
+      const targetColId =
+        activeCollections.length === 1
+          ? activeCollections[0].id
+          : selectedPackCollectionId !== 'mixed'
+          ? selectedPackCollectionId
+          : null;
+
+      let { data, error } = await supabase.rpc('edukard_open_pack', {
         p_room_id: room.id,
         p_student_key: studentKey,
         p_student_name: studentName.trim(),
         p_magrana_student_id: urlMagranaStudentId,
+        p_collection_id: targetColId,
       });
+
+      // Fallback si SQL v4 aún no está ejecutado (firma antigua de 4 parámetros)
+      if (error && /function|p_collection_id|signature/i.test(error.message || '')) {
+        const retry = await supabase.rpc('edukard_open_pack', {
+          p_room_id: room.id,
+          p_student_key: studentKey,
+          p_student_name: studentName.trim(),
+          p_magrana_student_id: urlMagranaStudentId,
+        });
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) {
         alert(error.message);
         return;
@@ -222,49 +350,100 @@ export default function StudentRoom() {
     }
   };
 
-  const startPlayCardFlow = (card: EdukardCard) => {
-    setPlayingCard(card);
-    setPlayFlashPicked(null);
-    // Elegir una pregunta flash aleatoria de las cartas de temario descubiertas por el alumno
-    if (room?.require_flash_on_play) {
-      const pool = studyCards.filter(
-        (c) => Boolean(invByCardId[c.id]?.ever_owned) && c.flash_question && Array.isArray(c.flash_options) && c.flash_options.length >= 2
-      );
-      if (pool.length > 0) {
-        const picked = pool[Math.floor(Math.random() * pool.length)];
-        setPlayFlashCard(picked);
-        return;
+  const pickFlashQuestionForCard = (card: EdukardCard): EdukardCard | null => {
+    if (!room?.require_flash_on_play) return null;
+    const discoveredWithQ = studyCards.filter(
+      (c) =>
+        Boolean(invByCardId[c.id]?.ever_owned) &&
+        c.flash_question &&
+        Array.isArray(c.flash_options) &&
+        c.flash_options.length >= 2
+    );
+    // Si la carta de privilegio pertenece a una asignatura concreta, priorizar preguntas de esa colección
+    if (card.scope_collection_id) {
+      const scopedPool = discoveredWithQ.filter((c) => c.collection_id === card.scope_collection_id);
+      if (scopedPool.length > 0) {
+        return scopedPool[Math.floor(Math.random() * scopedPool.length)];
       }
     }
-    setPlayFlashCard(null);
+    if (discoveredWithQ.length > 0) {
+      return discoveredWithQ[Math.floor(Math.random() * discoveredWithQ.length)];
+    }
+    return null;
   };
 
-  const confirmPlayCard = async (flashPassed: boolean) => {
-    if (!room || !playingCard || !studentKey) return;
+  const startPlayCardFlow = (card: EdukardCard) => {
+    setPlayingCard(card);
+    const needsCustomSacrifice =
+      card.consume_requirements &&
+      (card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') &&
+      card.requirement_count > 0;
+
+    const flashQ = pickFlashQuestionForCard(card);
+    setPlayFlashCard(flashQ);
+
+    if (needsCustomSacrifice) {
+      const eligible = getEligibleStudyCardsForPrivilege(card);
+      const smart = computeSmartSacrifice(eligible, card.requirement_count);
+      setSacrificeSelection(smart);
+      setPlayStep('sacrifice');
+    } else {
+      setSacrificeSelection({});
+      setPlayStep(flashQ ? 'flash' : 'confirm');
+    }
+  };
+
+  const executePlayCardRpc = async (selectedFlashOptionIdx: number | null) => {
+    if (!room || !playingCard || !studentKey || isPlaying) return;
     setIsPlaying(true);
     try {
+      const sacrificedArr = Object.entries(sacrificeSelection)
+        .filter(([, count]) => count > 0)
+        .map(([card_id, count]) => ({ card_id, count }));
+
       const { data, error } = await supabase.rpc('edukard_play_card', {
         p_room_id: room.id,
         p_student_key: studentKey,
         p_student_name: studentName.trim(),
         p_card_id: playingCard.id,
-        p_flash_passed: flashPassed,
+        p_flash_passed: playFlashCard === null ? true : false,
+        p_flash_card_id: playFlashCard ? playFlashCard.id : null,
+        p_flash_selected_index: selectedFlashOptionIdx,
+        p_sacrificed_cards: sacrificedArr.length > 0 ? sacrificedArr : null,
       });
+
       if (error) {
         alert(error.message);
         return;
       }
-      const consumedList = Array.isArray(data?.consumed)
-        ? data.consumed.map((c: any) => `${c.title} (x${c.count})`).join(', ')
-        : playingCard.title;
-      setPlayResultBanner(
-        `✨ ¡Jugaste «${playingCard.title}»! Se destruyeron: ${consumedList}. ${
-          playingCard.requires_teacher_validation ? 'Enviada al docente para validar.' : ''
-        }`
-      );
-      confetti({ particleCount: 70, spread: 70, origin: { y: 0.65 } });
+
+      if (data?.flash_failed) {
+        setPlayResultBanner({
+          kind: 'danger',
+          text: `💥 Respuesta incorrecta. «${playingCard.title}» se ha destruido sin hacer su efecto (tus cartas de temario se han salvado). ¡Repasa tu álbum antes de volver a intentarlo!`,
+        });
+      } else if ((data?.coins_awarded || 0) > 0) {
+        setPlayResultBanner({
+          kind: 'success',
+          text: `🪙 ¡Correcto! Jugaste «${playingCard.title}» y has recibido +${data.coins_awarded} monedas al instante en tu saldo.`,
+        });
+        confetti({ particleCount: 90, spread: 75, origin: { y: 0.65 } });
+      } else {
+        const consumedList = Array.isArray(data?.consumed)
+          ? data.consumed.map((c: any) => `${c.title} (x${c.count})`).join(', ')
+          : playingCard.title;
+        setPlayResultBanner({
+          kind: 'success',
+          text: `✨ ¡Jugaste «${playingCard.title}»! Se destruyeron: ${consumedList}. ${
+            playingCard.requires_teacher_validation ? 'Enviada al docente para validar.' : ''
+          }`,
+        });
+        confetti({ particleCount: 70, spread: 70, origin: { y: 0.65 } });
+      }
+
       setPlayingCard(null);
       setPlayFlashCard(null);
+      setSacrificeSelection({});
       await loadRoomData();
     } finally {
       setIsPlaying(false);
@@ -328,6 +507,23 @@ export default function StudentRoom() {
   }
 
   const ownedPrivilegeCards = privilegeCards.filter((c) => (invByCardId[c.id]?.quantity || 0) > 0);
+  const filteredAlbumStudyCards =
+    albumCollectionFilter === 'all'
+      ? studyCards
+      : studyCards.filter((c) => c.collection_id === albumCollectionFilter);
+
+  const selectedPackLabel =
+    activeCollections.length === 1
+      ? activeCollections[0].subject || activeCollections[0].title
+      : selectedPackCollectionId === 'mixed'
+      ? 'Mixto (todas las asignaturas)'
+      : (() => {
+          const found = activeCollections.find((c) => c.id === selectedPackCollectionId);
+          return found ? `${found.subject || found.title} — ${found.title}` : 'Mixto';
+        })();
+
+  const selectedSacrificeTotal = Object.values(sacrificeSelection).reduce((a, b) => a + b, 0);
+  const eligibleForCurrentPlay = playingCard ? getEligibleStudyCardsForPrivilege(playingCard) : [];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
@@ -357,9 +553,19 @@ export default function StudentRoom() {
 
       <main className="max-w-5xl mx-auto px-4 pt-6 space-y-6">
         {playResultBanner && (
-          <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
-            <span>{playResultBanner}</span>
-            <button type="button" onClick={() => setPlayResultBanner(null)} className="text-emerald-300 cursor-pointer">
+          <div
+            className={`p-4 rounded-2xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-3 ${
+              playResultBanner.kind === 'danger'
+                ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+            }`}
+          >
+            <span>{playResultBanner.text}</span>
+            <button
+              type="button"
+              onClick={() => setPlayResultBanner(null)}
+              className="opacity-80 hover:opacity-100 cursor-pointer shrink-0"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -402,14 +608,52 @@ export default function StudentRoom() {
         {/* TAB 1: SOBRES */}
         {tab === 'packs' && (
           <section className="space-y-6">
-            <div className="rounded-3xl bg-gradient-to-br from-indigo-950/80 via-slate-900 to-purple-950/60 border border-indigo-400/30 p-7 text-center space-y-4 shadow-2xl">
+            <div className="rounded-3xl bg-gradient-to-br from-indigo-950/80 via-slate-900 to-purple-950/60 border border-indigo-400/30 p-6 sm:p-7 text-center space-y-4 shadow-2xl">
               <div className="text-6xl">🎁</div>
               <div>
                 <h2 className="text-2xl font-black text-white">Sobre de Cartas Edukard</h2>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                  Contiene <strong>{room.cards_per_pack} cartas</strong> aleatorias del temario y de privilegio. Acumula copias repetidas para desbloquear cartas especiales.
+                  Contiene <strong>{room.cards_per_pack} cartas distintas</strong> (temario + posibilidad de privilegio). Acumula copias repetidas para activar privilegios.
                 </p>
               </div>
+
+              {/* Selector de colección/asignatura cuando hay varias colecciones activas */}
+              {activeCollections.length > 1 && (
+                <div className="max-w-2xl mx-auto pt-1 space-y-2">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                    Elige qué sobre quieres abrir:
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPackCollectionId('mixed')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                        selectedPackCollectionId === 'mixed'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                          : 'bg-slate-900/90 text-slate-200 border-white/15 hover:border-amber-400/60'
+                      }`}
+                    >
+                      🎲 Sobre Mixto (todas)
+                    </button>
+                    {activeCollections.map((col) => (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => setSelectedPackCollectionId(col.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          selectedPackCollectionId === col.id
+                            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                            : 'bg-slate-900/90 text-slate-200 border-white/15 hover:border-amber-400/60'
+                        }`}
+                      >
+                        📚 {col.subject ? `${col.subject}: ` : ''}
+                        {col.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap justify-center gap-2 text-[11px] font-bold">
                 {(['common', 'rare', 'epic', 'legendary'] as const).map((r) => (
                   <span key={r} className={`px-2.5 py-0.5 rounded-full ${RARITY_META[r].badge}`}>
@@ -417,18 +661,25 @@ export default function StudentRoom() {
                   </span>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={isOpeningPack || (wallet?.coins ?? 0) < room.pack_cost}
-                onClick={handleOpenPack}
-                className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm shadow-xl transition cursor-pointer"
-              >
-                {isOpeningPack
-                  ? 'Abriendo sobre...'
-                  : (wallet?.coins ?? 0) < room.pack_cost
-                  ? `Necesitas ${room.pack_cost} monedas (tienes ${wallet?.coins ?? 0})`
-                  : `Abrir Sobre (${room.pack_cost} 🪙)`}
-              </button>
+
+              {studyCards.length === 0 ? (
+                <div className="max-w-md mx-auto p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-semibold">
+                  ⏳ Tu docente todavía no ha activado ninguna colección de temario en esta gamificación. En cuanto la active podrás abrir sobres.
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isOpeningPack || (wallet?.coins ?? 0) < room.pack_cost}
+                  onClick={handleOpenPack}
+                  className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm shadow-xl transition cursor-pointer"
+                >
+                  {isOpeningPack
+                    ? 'Abriendo sobre...'
+                    : (wallet?.coins ?? 0) < room.pack_cost
+                    ? `Necesitas ${room.pack_cost} monedas (tienes ${wallet?.coins ?? 0})`
+                    : `Abrir Sobre · ${selectedPackLabel} (${room.pack_cost} 🪙)`}
+                </button>
+              )}
             </div>
 
             {drawnCards && drawnCards.length > 0 && (
@@ -501,9 +752,17 @@ export default function StudentRoom() {
                 {redemptions.map((red) => (
                   <div
                     key={red.id}
-                    className="p-3 rounded-xl bg-slate-950 border border-white/10 flex items-center justify-between gap-2 text-xs"
+                    className="p-3 rounded-xl bg-slate-950 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-bold text-white">{red.card_title}</span>
+                    <div className="min-w-0">
+                      <span className="font-bold text-white">{red.card_title}</span>
+                      {red.scope_label && (
+                        <span className="ml-2 text-[10px] font-bold text-indigo-300">({red.scope_label})</span>
+                      )}
+                      {red.refunded && (
+                        <span className="ml-2 text-[10px] text-emerald-300">· Cartas devueltas</span>
+                      )}
+                    </div>
                     <span
                       className={`font-extrabold px-2 py-0.5 rounded-lg ${
                         red.status === 'approved'
@@ -513,7 +772,13 @@ export default function StudentRoom() {
                           : 'bg-amber-500/15 text-amber-300'
                       }`}
                     >
-                      {red.status === 'approved' ? '✓ Aceptada' : red.status === 'rejected' ? '✕ Rechazada' : '⏳ Pendiente'}
+                      {red.status === 'approved'
+                        ? '✓ Aceptada'
+                        : red.refunded
+                        ? '↩️ Rechazada (devuelta)'
+                        : red.status === 'rejected'
+                        ? '💥 Destruida (Flash fallada)'
+                        : '⏳ Pendiente'}
                     </span>
                   </div>
                 ))}
@@ -525,25 +790,61 @@ export default function StudentRoom() {
         {/* TAB 3: ÁLBUM DE REPASO */}
         {tab === 'album' && (
           <section className="space-y-4">
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-white">Álbum de Estudio y Repaso</h3>
-                <p className="text-xs text-slate-400">
-                  Copias disponibles para sacrificar al jugar cartas: <strong className="text-amber-300">{totalOwnedStudyCopies}</strong> · Incluso si consumes tus copias, siempre podrás repasar las cartas que hayas descubierto.
-                </p>
+            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">Álbum de Estudio y Repaso</h3>
+                  <p className="text-xs text-slate-400">
+                    Copias disponibles para sacrificar: <strong className="text-amber-300">{totalOwnedStudyCopies}</strong> · Incluso si consumes tus copias, siempre podrás repasar las cartas que hayas descubierto.
+                  </p>
+                </div>
+                <span className="text-xs font-black px-3 py-1.5 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+                  {discoveredStudyCount} / {studyCards.length} descubiertas
+                </span>
               </div>
-              <span className="text-xs font-black px-3 py-1.5 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
-                {discoveredStudyCount} / {studyCards.length} descubiertas
-              </span>
+
+              {activeCollections.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setAlbumCollectionFilter('all')}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
+                      albumCollectionFilter === 'all'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    Todas ({studyCards.length})
+                  </button>
+                  {activeCollections.map((col) => {
+                    const count = studyCards.filter((c) => c.collection_id === col.id).length;
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => setAlbumCollectionFilter(col.id)}
+                        className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
+                          albumCollectionFilter === col.id
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {col.subject ? `${col.subject}: ` : ''}
+                        {col.title} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {studyCards.length === 0 ? (
+            {filteredAlbumStudyCards.length === 0 ? (
               <div className="rounded-3xl border border-dashed border-white/15 p-10 text-center text-xs text-slate-400">
                 El profesor todavía no ha activado ninguna colección de temario en esta sala.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {studyCards.map((card) => {
+                {filteredAlbumStudyCards.map((card) => {
                   const inv = invByCardId[card.id];
                   return (
                     <CardVisual
@@ -620,7 +921,7 @@ export default function StudentRoom() {
         </div>
       )}
 
-      {/* MODAL JUGAR CARTA + PREGUNTA FLASH OBLIGATORIA */}
+      {/* MODAL JUGAR CARTA: PASO 1 (VALIDAR/CAMBIAR SACRIFICIO) -> PASO 2 (PREGUNTA FLASH DE ALTO RIESGO) */}
       {playingCard && (
         <div
           onClick={() => !isPlaying && setPlayingCard(null)}
@@ -628,76 +929,167 @@ export default function StudentRoom() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-lg w-full rounded-3xl bg-slate-900 border border-amber-400/50 p-6 space-y-4 shadow-2xl"
+            className="max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-amber-400/50 p-6 space-y-4 shadow-2xl"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-black text-amber-300">
                 🔥 Jugar «{playingCard.title}»
               </h3>
-              <button type="button" onClick={() => setPlayingCard(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                disabled={isPlaying}
+                onClick={() => setPlayingCard(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-              ⚠️ Al confirmar, <strong>esta carta y las copias exigidas se destruirán</strong> de tu inventario.
-            </div>
-
-            {playFlashCard ? (
+            {playStep === 'sacrifice' && (
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-400">
-                  Supera esta Pregunta Flash de tu álbum ({playFlashCard.title}) para activar la carta:
-                </p>
-                <p className="text-sm font-extrabold text-white">{playFlashCard.flash_question}</p>
-                <div className="space-y-2">
-                  {(playFlashCard.flash_options || []).map((opt, idx) => {
-                    const isPicked = playFlashPicked === idx;
-                    const isCorrect = idx === playFlashCard.flash_correct_index;
-                    let cls = 'bg-slate-950 border-white/15 text-slate-200 hover:border-amber-400';
-                    if (playFlashPicked !== null) {
-                      if (isCorrect) cls = 'bg-emerald-600/25 border-emerald-400 text-emerald-200 font-bold';
-                      else if (isPicked) cls = 'bg-red-600/25 border-red-400 text-red-200';
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 space-y-1">
+                  <div className="font-extrabold flex items-center gap-1.5">
+                    <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      Paso 1 · Valida las {playingCard.requirement_count} cartas a sacrificar
+                      {playingCard.scope_label ? ` (${playingCard.scope_label})` : ''}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-100/80">
+                    Hemos preseleccionado automáticamente tus repetidas y cartas de menor rareza para proteger las Legendarias. Puedes ajustar la selección si prefieres sacrificar otras.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between text-xs font-extrabold">
+                  <span className="text-slate-300">Cartas seleccionadas:</span>
+                  <span
+                    className={
+                      selectedSacrificeTotal === playingCard.requirement_count
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
                     }
+                  >
+                    {selectedSacrificeTotal} / {playingCard.requirement_count}
+                  </span>
+                </div>
+
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {eligibleForCurrentPlay.map(({ card: sc, qty }) => {
+                    const picked = sacrificeSelection[sc.id] || 0;
+                    const canAddMore = picked < qty && selectedSacrificeTotal < playingCard.requirement_count;
                     return (
-                      <button
-                        key={idx}
-                        type="button"
-                        disabled={playFlashPicked !== null}
-                        onClick={() => setPlayFlashPicked(idx)}
-                        className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition cursor-pointer ${cls}`}
+                      <div
+                        key={sc.id}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                          picked > 0
+                            ? 'bg-amber-500/15 border-amber-400/50'
+                            : 'bg-slate-950/70 border-white/10'
+                        }`}
                       >
-                        {opt}
-                      </button>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-lg shrink-0">{sc.icon}</span>
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">{sc.title}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[sc.rarity].badge}`}>
+                                {RARITY_META[sc.rarity].label}
+                              </span>
+                              <span className="text-[10px] text-slate-400">Tienes x{qty}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={picked <= 0}
+                            onClick={() =>
+                              setSacrificeSelection((prev) => ({
+                                ...prev,
+                                [sc.id]: Math.max(0, (prev[sc.id] || 0) - 1),
+                              }))
+                            }
+                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-white font-black cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="w-6 text-center font-mono font-black text-amber-300">{picked}</span>
+                          <button
+                            type="button"
+                            disabled={!canAddMore}
+                            onClick={() =>
+                              setSacrificeSelection((prev) => ({
+                                ...prev,
+                                [sc.id]: Math.min(qty, (prev[sc.id] || 0) + 1),
+                              }))
+                            }
+                            className="w-7 h-7 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-slate-950 font-black cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
-                {playFlashPicked !== null && (
-                  playFlashPicked === playFlashCard.flash_correct_index ? (
+
+                <button
+                  type="button"
+                  disabled={selectedSacrificeTotal !== playingCard.requirement_count}
+                  onClick={() => setPlayStep(playFlashCard ? 'flash' : 'confirm')}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm cursor-pointer"
+                >
+                  {playFlashCard
+                    ? 'Validar selección y pasar a Pregunta Flash →'
+                    : 'Validar selección y continuar →'}
+                </button>
+              </div>
+            )}
+
+            {playStep === 'flash' && playFlashCard && (
+              <div className="space-y-3">
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <strong>¡Atención! Solo tienes 1 intento:</strong> si aciertas, se activa «{playingCard.title}».{' '}
+                    <strong>Si fallas, esta carta de privilegio se destruirá sin hacer efecto</strong> (tus cartas de temario seleccionadas NO se perderán).
+                  </div>
+                </div>
+
+                <p className="text-xs font-bold text-slate-400">
+                  Pregunta Flash de tu álbum ({playFlashCard.title}):
+                </p>
+                <p className="text-sm font-extrabold text-white">{playFlashCard.flash_question}</p>
+                <div className="space-y-2">
+                  {(playFlashCard.flash_options || []).map((opt, idx) => (
                     <button
+                      key={idx}
                       type="button"
                       disabled={isPlaying}
-                      onClick={() => confirmPlayCard(true)}
-                      className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => executePlayCardRpc(idx)}
+                      className="w-full text-left px-3.5 py-3 rounded-xl border bg-slate-950 border-white/15 text-slate-100 hover:border-amber-400 hover:bg-amber-500/10 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{isPlaying ? 'Activando...' : '¡Correcto! Activar y destruir copias'}</span>
+                      {opt}
                     </button>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-red-500/15 border border-red-400/40 text-xs text-red-200 font-bold">
-                      ❌ Respuesta incorrecta. Repasa tu álbum y vuelve a intentarlo (tus cartas no se han destruido).
-                    </div>
-                  )
-                )}
+                  ))}
+                </div>
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={isPlaying}
-                onClick={() => confirmPlayCard(false)}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 text-slate-950 font-black text-sm cursor-pointer"
-              >
-                {isPlaying ? 'Activando...' : 'Confirmar y jugar carta'}
-              </button>
+            )}
+
+            {playStep === 'confirm' && (
+              <div className="space-y-3">
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+                  ⚠️ Al confirmar, <strong>«{playingCard.title}» y las cartas seleccionadas se destruirán</strong> de tu inventario.
+                </div>
+                <button
+                  type="button"
+                  disabled={isPlaying}
+                  onClick={() => executePlayCardRpc(null)}
+                  className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isPlaying ? 'Activando...' : 'Confirmar y jugar carta'}</span>
+                </button>
+              </div>
             )}
           </div>
         </div>

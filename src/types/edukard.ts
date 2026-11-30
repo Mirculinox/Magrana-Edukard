@@ -1,5 +1,6 @@
 export type CardRarity = 'common' | 'rare' | 'epic' | 'legendary';
 export type CardKind = 'study' | 'privilege' | 'arena';
+export type CardEffectType = 'manual' | 'coins';
 export type RequirementType =
   | 'none'
   | 'same_card_copies'
@@ -62,6 +63,10 @@ export interface EdukardCard {
   requirement_count: number;
   consume_requirements: boolean;
   requires_teacher_validation: boolean;
+  scope_collection_id?: string | null;
+  scope_label?: string | null;
+  effect_type?: CardEffectType;
+  effect_coins?: number;
   is_active: boolean;
   created_at?: string;
 }
@@ -96,8 +101,12 @@ export interface EdukardRedemption {
   card_rarity: CardRarity;
   status: 'pending' | 'approved' | 'rejected';
   flash_passed: boolean;
-  consumed_summary: Array<{ title: string; count: number }>;
+  consumed_summary: Array<{ card_id?: string; title: string; count: number }>;
   teacher_note: string | null;
+  target_teacher_id?: string | null;
+  scope_label?: string | null;
+  effect_type?: CardEffectType;
+  refunded?: boolean;
   created_at: string;
   resolved_at: string | null;
 }

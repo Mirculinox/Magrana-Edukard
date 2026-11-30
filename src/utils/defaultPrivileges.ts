@@ -1,4 +1,4 @@
-import type { CardRarity, RequirementType } from '../types/edukard';
+import type { CardEffectType, CardRarity, RequirementType } from '../types/edukard';
 
 export interface DefaultPrivilegeCardTemplate {
   title: string;
@@ -11,17 +11,19 @@ export interface DefaultPrivilegeCardTemplate {
   requirement_count: number;
   consume_requirements: boolean;
   requires_teacher_validation: boolean;
+  effect_type: CardEffectType;
+  effect_coins: number;
 }
 
 /**
  * Mazo base equilibrado que se crea automáticamente en cada nueva gamificación.
  * Sin efectos invasivos en exámenes (solo un bonus controlado de nota) e incluye
- * recompensas de monedas.
+ * recompensas de monedas automáticas al superar la pregunta flash.
  */
 export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
   {
     title: 'Bolsa de Monedas (+20 🪙)',
-    summary: 'Recibe 20 monedas extra directas en tu saldo para abrir más sobres.',
+    summary: 'Recibe 20 monedas extra al instante en tu saldo al superar la pregunta flash.',
     rarity: 'common',
     icon: '🪙',
     color: '#64748b',
@@ -29,7 +31,9 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_rarity: null,
     requirement_count: 2,
     consume_requirements: true,
-    requires_teacher_validation: true,
+    requires_teacher_validation: false,
+    effect_type: 'coins',
+    effect_coins: 20,
   },
   {
     title: 'Elegir Sitio Hoy',
@@ -42,6 +46,8 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 2,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Elegir Pareja o Grupo',
@@ -54,6 +60,8 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 3,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Pista del Docente',
@@ -66,6 +74,8 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 3,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Prórroga de 24h',
@@ -78,10 +88,12 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 4,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Cofre del Tesoro (+45 🪙)',
-    summary: 'Consigue 45 monedas directas para acelerar tu colección de cartas.',
+    summary: 'Consigue 45 monedas al instante al superar la pregunta flash para acelerar tu álbum.',
     rarity: 'epic',
     icon: '💰',
     color: '#9333ea',
@@ -89,7 +101,9 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_rarity: null,
     requirement_count: 4,
     consume_requirements: true,
-    requires_teacher_validation: true,
+    requires_teacher_validation: false,
+    effect_type: 'coins',
+    effect_coins: 45,
   },
   {
     title: 'Bonus de Examen (+0,25)',
@@ -102,6 +116,8 @@ export const DEFAULT_PRIVILEGE_CARDS: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 6,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
 ];
 
@@ -121,6 +137,8 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 8,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: '+0,2 en Actividad de Clase',
@@ -133,10 +151,12 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 3,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Sobre Extra Gratis (+30 🪙)',
-    summary: 'Recibe el equivalente a un sobre completo (30 monedas) en tu saldo.',
+    summary: 'Recibe el equivalente a un sobre completo (30 monedas) al instante al superar la pregunta flash.',
     rarity: 'rare',
     icon: '🎁',
     color: '#0284c7',
@@ -144,7 +164,9 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_rarity: null,
     requirement_count: 3,
     consume_requirements: true,
-    requires_teacher_validation: true,
+    requires_teacher_validation: false,
+    effect_type: 'coins',
+    effect_coins: 30,
   },
   {
     title: 'Revisión Previa de Borrador',
@@ -157,6 +179,8 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 3,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Elegir Orden de Exposición',
@@ -169,6 +193,8 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 2,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Bonus Cooperativo (+0,2)',
@@ -181,6 +207,8 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 4,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
   {
     title: 'Segunda Oportunidad en Práctica',
@@ -193,6 +221,8 @@ export const PRIVILEGE_TEMPLATE_CATALOG: DefaultPrivilegeCardTemplate[] = [
     requirement_count: 6,
     consume_requirements: true,
     requires_teacher_validation: true,
+    effect_type: 'manual',
+    effect_coins: 0,
   },
 ];
 
