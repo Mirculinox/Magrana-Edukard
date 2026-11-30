@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Plus, Copy, Check, Trash2, Coins, ShieldCheck,
   BookOpen, Layers, Users, ExternalLink, LogOut, Settings, UserPlus,
-  Menu, X, Moon, Sun, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2
+  Menu, X, Moon, Sun, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
+  ArrowLeft, ArrowRight
 } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -216,9 +217,6 @@ export default function TeacherDashboard() {
       [...ownRooms, ...sharedRooms].forEach((r) => mergedMap.set(r.id, r));
       const rList = Array.from(mergedMap.values());
       setRooms(rList);
-      if (!selectedRoomId && rList.length > 0) {
-        setSelectedRoomId(rList[0].id);
-      }
       setCollections((colsRes.data || []) as EdukardCollection[]);
       setControlClasses(
         (clsRes.data || [])
@@ -238,7 +236,7 @@ export default function TeacherDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [user?.id, selectedRoomId]);
+  }, [user?.id]);
 
   useEffect(() => {
     loadBase();
@@ -811,6 +809,7 @@ export default function TeacherDashboard() {
             type="button"
             onClick={() => {
               setActiveTab('rooms');
+              setSelectedRoomId(null);
               setIsMobileMenuOpen(false);
             }}
             className={`flex items-center justify-between px-4 py-3 rounded-2xl font-bold transition-all text-sm w-full text-left cursor-pointer ${
@@ -1291,185 +1290,196 @@ export default function TeacherDashboard() {
         ) : (
           /* ── TAB MIS GAMIFICACIONES ── */
           <div className="max-w-6xl mx-auto space-y-5">
-            {/* Cabecera principal compacta */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  Mis Gamificaciones
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Gestiona el temario, privilegios, canjes y clases vinculadas de cada gamificación.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <HelpGuideButton
-                  title="Guía rápida · Magrana Edukard"
-                  subtitle="Cómo poner en marcha tu gamificación en 3 pasos."
-                  items={[
-                    {
-                      label: '1. Crea o elige una gamificación',
-                      description: 'Usa las pestañas superiores para cambiar de gamificación o pulsa «+ Nueva» para crear una nueva.',
-                    },
-                    {
-                      label: '2. Activa temario y vincula clases',
-                      description: 'En «📚 Temario» activa las colecciones de cartas y en «⚙️ Ajustes» vincula tus clases de Magrana Control.',
-                    },
-                    {
-                      label: '3. Personaliza privilegios y valida canjes',
-                      description: 'Edita cualquier privilegio para cambiar su efecto, asignatura o requisito. Los canjes y el control de alumnos viven juntos en «👥 Alumnos y Canjes».',
-                    },
-                    {
-                      label: '4. Co-edita con compañeros',
-                      description: 'En «⚙️ Ajustes → Co-editores» invita a otro docente con su código MGR-XXXXXX; le llegará a su Bandeja Central.',
-                    },
-                  ]}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewRoomForm((p) => !p)}
-                  className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Nueva Gamificación</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Formulario compacto para crear nueva gamificación */}
-            {showNewRoomForm && (
-              <form
-                onSubmit={handleCreateRoom}
-                className="magrana-card rounded-2xl p-5 space-y-4 border-2 border-amber-500/40 animate-fade-in"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                    Crear nueva gamificación
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewRoomForm(false)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                  <div className="sm:col-span-4">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                      Nombre
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newRoomTitle}
-                      onChange={(e) => setNewRoomTitle(e.target.value)}
-                      placeholder="Ej. 1º Laboratorio · Curso 26-27"
-                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                      Curso / Etiqueta (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={newRoomSubject}
-                      onChange={(e) => setNewRoomSubject(e.target.value)}
-                      placeholder="Ej. 4º ESO / Biología"
-                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                      Coste sobre (🪙)
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      value={newRoomPackCost}
-                      onChange={(e) => setNewRoomPackCost(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold text-center"
-                    />
-                  </div>
-                  <div className="sm:col-span-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                      Inicial
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={newRoomStartCoins}
-                      onChange={(e) => setNewRoomStartCoins(Number(e.target.value))}
-                      className="w-full px-2 py-2 rounded-xl magrana-input text-xs font-bold text-center"
-                      title="Monedas de bienvenida"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
-                    >
-                      Crear
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
-
-            {/* Selector horizontal de gamificaciones (sin doble sidebar) */}
-            {rooms.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {rooms.map((r) => {
-                  const isSelected = selectedRoomId === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => setSelectedRoomId(r.id)}
-                      className={`px-4 py-2.5 rounded-xl text-left transition cursor-pointer shrink-0 flex items-center gap-2 border ${
-                        isSelected
-                          ? 'bg-[#1E293B] text-white border-[#1E293B] dark:bg-amber-500 dark:text-slate-950 dark:border-amber-500 shadow-sm'
-                          : 'bg-white/90 dark:bg-[#1B273B] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-500/50'
-                      }`}
-                    >
-                      <span className="font-extrabold text-xs sm:text-sm truncate max-w-[200px]">
-                        {r.title}
-                      </span>
-                      {sharedRoomIds.has(r.id) && (
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                            isSelected
-                              ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                              : 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'
-                          }`}
-                        >
-                          Co-editada
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Contenido principal a ancho completo */}
             {!selectedRoom ? (
-              <div className="magrana-card rounded-2xl p-12 text-center space-y-3">
-                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                  Aún no tienes ninguna gamificación seleccionada.
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Crea tu primera gamificación para activar colecciones de estudio, privilegios y conectarla con tus clases de Magrana Control.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowNewRoomForm(true)}
-                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Crear mi primera gamificación</span>
-                </button>
-              </div>
+              <>
+                {/* Cabecera de la lista de gamificaciones */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                      Mis Gamificaciones
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                      Elige una gamificación para configurar su temario, privilegios, canjes y clases vinculadas.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <HelpGuideButton
+                      title="Guía rápida · Magrana Edukard"
+                      subtitle="Cómo poner en marcha tu gamificación en 3 pasos."
+                      items={[
+                        {
+                          label: '1. Crea o entra en una gamificación',
+                          description: 'Cada tarjeta es una gamificación independiente. Pulsa en cualquiera para entrar y gestionarla.',
+                        },
+                        {
+                          label: '2. Activa temario y vincula clases',
+                          description: 'Dentro de la gamificación, activa tus colecciones en «📚 Temario» y vincula tus clases de Magrana Control en «⚙️ Ajustes».',
+                        },
+                        {
+                          label: '3. Personaliza privilegios y valida canjes',
+                          description: 'Edita cualquier privilegio para cambiar su efecto, asignatura o requisito. Los canjes y alumnos viven juntos en «👥 Alumnos y Canjes».',
+                        },
+                        {
+                          label: '4. Co-edita con compañeros',
+                          description: 'En «⚙️ Ajustes → Co-editores» invita a otro docente con su código MGR-XXXXXX; le llegará a su Bandeja Central.',
+                        },
+                      ]}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewRoomForm((p) => !p)}
+                      className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Nueva Gamificación</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Formulario compacto para crear nueva gamificación */}
+                {showNewRoomForm && (
+                  <form
+                    onSubmit={handleCreateRoom}
+                    className="magrana-card rounded-2xl p-5 space-y-4 border-2 border-amber-500/40 animate-fade-in"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        Crear nueva gamificación
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewRoomForm(false)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-4">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                          Nombre
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={newRoomTitle}
+                          onChange={(e) => setNewRoomTitle(e.target.value)}
+                          placeholder="Ej. 1º Laboratorio · Curso 26-27"
+                          className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                          Curso / Etiqueta (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={newRoomSubject}
+                          onChange={(e) => setNewRoomSubject(e.target.value)}
+                          placeholder="Ej. 4º ESO / Biología"
+                          className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                          Coste sobre (🪙)
+                        </label>
+                        <input
+                          type="number"
+                          min={5}
+                          value={newRoomPackCost}
+                          onChange={(e) => setNewRoomPackCost(Number(e.target.value))}
+                          className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                        />
+                      </div>
+                      <div className="sm:col-span-1">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                          Inicial
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={newRoomStartCoins}
+                          onChange={(e) => setNewRoomStartCoins(Number(e.target.value))}
+                          className="w-full px-2 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                          title="Monedas de bienvenida"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                        >
+                          Crear
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                {/* Grid de tarjetas de gamificaciones */}
+                {rooms.length === 0 ? (
+                  <div className="magrana-card rounded-2xl p-12 text-center space-y-3">
+                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                      Aún no tienes ninguna gamificación creada.
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Crea tu primera gamificación para activar colecciones de estudio, privilegios y conectarla con tus clases de Magrana Control.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewRoomForm(true)}
+                      className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Crear mi primera gamificación</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {rooms.map((r) => {
+                      const isShared = sharedRoomIds.has(r.id);
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRoomId(r.id);
+                            setRoomSubTab('collections');
+                          }}
+                          className="magrana-card rounded-2xl p-5 text-left hover:border-amber-500/60 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-base font-black text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors line-clamp-2">
+                                {r.title}
+                              </span>
+                              {isShared && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
+                                  Co-editada
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {r.subject || 'General'}
+                              </span>
+                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                Sobre: {r.pack_cost} 🪙
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs font-extrabold text-amber-700 dark:text-amber-400">
+                            <span>Entrar a gestionar</span>
+                            <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             ) : (() => {
               const linkedClassesCount = Math.max(
                 roomLinkedClassIds.size,
@@ -1480,6 +1490,18 @@ export default function TeacherDashboard() {
 
               return (
                 <div className="space-y-4">
+                  {/* Botón volver al listado de gamificaciones */}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRoomId(null)}
+                      className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B273B] border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 text-slate-700 dark:text-slate-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Volver a Mis Gamificaciones</span>
+                    </button>
+                  </div>
+
                   {/* Cabecera compacta de 1 línea de la gamificación activa */}
                   <div className="magrana-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
