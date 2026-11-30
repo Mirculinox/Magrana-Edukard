@@ -4,12 +4,13 @@ import {
   Sparkles, Plus, Copy, Check, Trash2, Coins, ShieldCheck,
   BookOpen, Layers, Users, ExternalLink, LogOut, Settings, UserPlus,
   Menu, X, Moon, Sun, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
-  ArrowLeft, ArrowRight
+  ArrowLeft, ArrowRight, HelpCircle
 } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
 import AiCollectionModal from '../components/AiCollectionModal';
 import CollectionCardsModal from '../components/CollectionCardsModal';
+import QuestionBankManager from '../components/QuestionBankManager';
 import { HelpGuideButton } from '../components/HelpGuideButton';
 import { DEFAULT_PRIVILEGE_CARDS, PRIVILEGE_TEMPLATE_CATALOG, generateRoomCode, type DefaultPrivilegeCardTemplate } from '../utils/defaultPrivileges';
 import {
@@ -18,6 +19,7 @@ import {
   type CardRarity,
   type EdukardRoom,
   type EdukardCollection,
+  type EdukardQuestionBank,
   type EdukardCard,
   type EdukardWallet,
   type EdukardRedemption,
@@ -51,6 +53,8 @@ export default function TeacherDashboard() {
   const [controlClasses, setControlClasses] = useState<Array<{ id: string; name: string; subject: string }>>([]);
   const [collections, setCollections] = useState<EdukardCollection[]>([]);
   const [collectionCardCounts, setCollectionCardCounts] = useState<Record<string, number>>({});
+  const [questionBanks, setQuestionBanks] = useState<EdukardQuestionBank[]>([]);
+  const [questionBankCounts, setQuestionBankCounts] = useState<Record<string, number>>({});
   const [communityCollections, setCommunityCollections] = useState<EdukardCollection[]>([]);
   const [exploreQuery, setExploreQuery] = useState('');
   const [cloningId, setCloningId] = useState<string | null>(null);
@@ -58,13 +62,15 @@ export default function TeacherDashboard() {
   const [editingTagsColId, setEditingTagsColId] = useState<string | null>(null);
   const [editingTagsValue, setEditingTagsValue] = useState('');
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'rooms' | 'collections' | 'explore'>('rooms');
-  const [roomSubTab, setRoomSubTab] = useState<'collections' | 'privileges' | 'students' | 'settings'>('collections');
+  const [activeTab, setActiveTab] = useState<'rooms' | 'collections' | 'questions' | 'explore'>('rooms');
+  const [roomSubTab, setRoomSubTab] = useState<'collections' | 'questions' | 'privileges' | 'students' | 'settings'>('collections');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Room details
   const [linkedCollectionIds, setLinkedCollectionIds] = useState<Set<string>>(new Set());
   const [roomActiveCollections, setRoomActiveCollections] = useState<EdukardCollection[]>([]);
+  const [linkedQuestionBankIds, setLinkedQuestionBankIds] = useState<Set<string>>(new Set());
+  const [roomActiveQuestionBanks, setRoomActiveQuestionBanks] = useState<EdukardQuestionBank[]>([]);
   const [roomLinkedClassIds, setRoomLinkedClassIds] = useState<Set<string>>(new Set());
   const [roomPrivilegeCards, setRoomPrivilegeCards] = useState<EdukardCard[]>([]);
   const [roomStudyCards, setRoomStudyCards] = useState<EdukardCard[]>([]);
@@ -318,6 +324,28 @@ export default function TeacherDashboard() {
         if (c.collection_id) counts[c.collection_id] = (counts[c.collection_id] || 0) + 1;
       });
       setCollectionCardCounts(counts);
+
+      // Cargar bancos de preguntas propios (SQL v5)
+      try {
+        const [banksRes, qRowsRes] = await Promise.all([
+          supabase
+            .from('edukard_question_banks')
+            .select('*')
+            .eq('teacher_id', user.id)
+            .order('created_at', { ascending: false }),
+          supabase.from('edukard_questions').select('id, bank_id').eq('teacher_id', user.id),
+        ]);
+        if (!banksRes.error) {
+          setQuestionBanks((banksRes.data || []) as EdukardQuestionBank[]);
+          const qCounts: Record<string, number> = {};
+          (qRowsRes.data || []).forEach((q: any) => {
+            if (q.bank_id) qCounts[q.bank_id] = (qCounts[q.bank_id] || 0) + 1;
+          });
+          setQuestionBankCounts(qCounts);
+        }
+      } catch {
+        // Si SQL v5 aún no se ha ejecutado, ignorar sin romper el panel
+      }
     } finally {
       setLoading(false);
     }
@@ -328,7 +356,7 @@ export default function TeacherDashboard() {
   }, [loadBase]);
 
   const loadRoomDetail = useCallback(async (roomId: string) => {
-    const [rcRes, privRes, walletsRes, redRes, collabRes, invRes, classLinksRes] = await Promise.all([
+    const [rcRes, privRes, walletsRes, redRes, collabRes, invRes, classLinksRes, rqbRes] = await Promise.all([
       supabase.from('edukard_room_collections').select('collection_id').eq('room_id', roomId),
       supabase.from('edukard_cards').select('*').eq('room_id', roomId).order('created_at', { ascending: true }),
       supabase.from('edukard_wallets').select('*').eq('room_id', roomId).order('total_coins_earned', { ascending: false }),
@@ -336,10 +364,24 @@ export default function TeacherDashboard() {
       supabase.from('edukard_room_collaborators').select('*').eq('room_id', roomId).order('created_at', { ascending: false }),
       supabase.from('edukard_inventory').select('student_key, card_id, quantity, ever_owned').eq('room_id', roomId),
       supabase.from('edukard_class_links').select('class_id').eq('room_id', roomId),
+      supabase.from('edukard_room_question_banks').select('bank_id').eq('room_id', roomId),
     ]);
 
     const linkedIds = new Set<string>((rcRes.data || []).map((x: any) => x.collection_id));
     setLinkedCollectionIds(linkedIds);
+
+    const linkedBankIds = new Set<string>((rqbRes.data || []).map((x: any) => x.bank_id));
+    setLinkedQuestionBankIds(linkedBankIds);
+    if (linkedBankIds.size > 0) {
+      const { data: activeBanks } = await supabase
+        .from('edukard_question_banks')
+        .select('*')
+        .in('id', Array.from(linkedBankIds))
+        .order('title', { ascending: true });
+      setRoomActiveQuestionBanks((activeBanks || []) as EdukardQuestionBank[]);
+    } else {
+      setRoomActiveQuestionBanks([]);
+    }
     const privCards = (privRes.data || []) as EdukardCard[];
     setRoomPrivilegeCards(privCards);
     setWallets((walletsRes.data || []) as EdukardWallet[]);
@@ -432,6 +474,26 @@ export default function TeacherDashboard() {
       return `Requiere x${card.requirement_count} copias de esta carta`;
     }
     return 'Solo consume esta carta';
+  };
+
+  const handleToggleQuestionBankInRoom = async (bankId: string) => {
+    if (!selectedRoomId) return;
+    if (linkedQuestionBankIds.has(bankId)) {
+      await supabase
+        .from('edukard_room_question_banks')
+        .delete()
+        .eq('room_id', selectedRoomId)
+        .eq('bank_id', bankId);
+    } else {
+      const { error } = await supabase
+        .from('edukard_room_question_banks')
+        .insert({ room_id: selectedRoomId, bank_id: bankId });
+      if (error) {
+        alert(error.message || 'No se pudo vincular el banco. Comprueba que SQL v5 esté ejecutado.');
+        return;
+      }
+    }
+    await loadRoomDetail(selectedRoomId);
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -803,6 +865,8 @@ export default function TeacherDashboard() {
       ? 'Mis Gamificaciones'
       : activeTab === 'collections'
       ? 'Colecciones'
+      : activeTab === 'questions'
+      ? 'Banco de Preguntas'
       : 'Explorar Comunidad';
 
   return (
@@ -944,6 +1008,31 @@ export default function TeacherDashboard() {
           <button
             type="button"
             onClick={() => {
+              setActiveTab('questions');
+              setIsMobileMenuOpen(false);
+            }}
+            className={`flex items-center justify-between px-4 py-3 rounded-2xl font-bold transition-all text-sm w-full text-left cursor-pointer ${
+              activeTab === 'questions'
+                ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/25'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <HelpCircle size={19} className={activeTab === 'questions' ? 'text-white' : 'text-slate-400'} />
+              <span className="truncate">Banco de Preguntas</span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                activeTab === 'questions' ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-200'
+              }`}
+            >
+              {questionBanks.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('explore');
               setIsMobileMenuOpen(false);
             }}
@@ -1036,6 +1125,13 @@ export default function TeacherDashboard() {
               </p>
             </div>
           </div>
+        ) : activeTab === 'questions' ? (
+          <QuestionBankManager
+            teacherId={user?.id || ''}
+            banks={questionBanks}
+            questionCounts={questionBankCounts}
+            onBanksChanged={loadBase}
+          />
         ) : activeTab === 'collections' ? (
           /* ── TAB COLECCIONES DE TEMARIO ── */
           <section className="max-w-6xl mx-auto space-y-6">
@@ -1800,10 +1896,11 @@ export default function TeacherDashboard() {
                     </div>
                   )}
 
-                  {/* 4 Sub-pestañas limpias */}
+                  {/* Sub-pestañas limpias */}
                   <div className="flex flex-wrap gap-2">
                     {[
                       { id: 'collections', label: `📚 Temario`, count: linkedCollectionIds.size, alert: false },
+                      { id: 'questions', label: `❓ Preguntas Flash`, count: linkedQuestionBankIds.size, alert: false },
                       { id: 'privileges', label: `⭐ Privilegios`, count: activePrivCount, alert: false },
                       {
                         id: 'students',
@@ -1963,6 +2060,123 @@ export default function TeacherDashboard() {
                                     <span>Cartas</span>
                                   </button>
                                 </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* SUBTAB 2: Bancos de Preguntas Flash activos en esta gamificación */}
+                  {roomSubTab === 'questions' && (
+                    <div className="magrana-card rounded-2xl p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          Activa los bancos de preguntas que quieres usar en esta gamificación (ej. durante el 1º trimestre activa solo Tema 1, 2 y 3). Las Preguntas Flash se cogerán al azar de estos bancos.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('questions')}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          + Gestionar Banco de Preguntas
+                        </button>
+                      </div>
+
+                      {roomActiveQuestionBanks.filter((b) => b.teacher_id !== user?.id).length > 0 && (
+                        <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-slate-700/80">
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-fuchsia-700 dark:text-fuchsia-300">
+                            Bancos activos de co-editores
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {roomActiveQuestionBanks
+                              .filter((b) => b.teacher_id !== user?.id)
+                              .map((bank) => (
+                                <div
+                                  key={bank.id}
+                                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/30"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                      {bank.title}
+                                    </div>
+                                    <div className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                                      {bank.subject || 'Banco compartido'}
+                                    </div>
+                                  </div>
+                                  {selectedRoom.teacher_id === user?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleQuestionBankInRoom(bank.id)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer shrink-0"
+                                    >
+                                      Quitar
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {questionBanks.length === 0 ? (
+                        <div className="text-center py-8 space-y-2">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Todavía no tienes bancos de preguntas. Crea uno en la pestaña <strong>Banco de Preguntas</strong> del menú izquierdo.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('questions')}
+                            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            Ir a Banco de Preguntas →
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Tus bancos de preguntas disponibles
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {questionBanks.map((bank) => {
+                              const active = linkedQuestionBankIds.has(bank.id);
+                              const qCount = questionBankCounts[bank.id] || 0;
+                              return (
+                                <label
+                                  key={bank.id}
+                                  className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border transition cursor-pointer ${
+                                    active
+                                      ? 'bg-emerald-500/10 border-emerald-500/40'
+                                      : 'magrana-well hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={active}
+                                      onChange={() => handleToggleQuestionBankInRoom(bank.id)}
+                                      className="w-4 h-4 accent-emerald-600 shrink-0"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                        {bank.title}
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                        {bank.subject || 'General'} · {qCount} {qCount === 1 ? 'pregunta' : 'preguntas'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                                      active
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {active ? 'Activo' : 'Inactivo'}
+                                  </span>
+                                </label>
                               );
                             })}
                           </div>

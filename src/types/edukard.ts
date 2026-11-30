@@ -91,6 +91,25 @@ export interface EdukardInventoryItem {
   ever_owned: boolean;
 }
 
+export interface EdukardQuestionBank {
+  id: string;
+  teacher_id: string;
+  title: string;
+  subject: string;
+  description: string;
+  created_at: string;
+}
+
+export interface EdukardQuestion {
+  id: string;
+  bank_id: string;
+  teacher_id: string;
+  question: string;
+  options: string[];
+  correct_index: number;
+  created_at?: string;
+}
+
 export interface EdukardRedemption {
   id: string;
   room_id: string;

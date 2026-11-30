@@ -43,8 +43,8 @@ export default function AiCollectionModal({ teacherId, authorName, onClose, onCr
       ? `\nTEMARIO / APUNTES DE REFERENCIA:\n"""\n${syllabusText.trim()}\n"""\n`
       : '';
 
-    return `Actúa como un experto docente y diseñador de juegos educativos.
-Crea una colección de ${cardCount} cartas coleccionables de repaso sobre el tema "${topicLabel}" (${subjectLabel}) para Magrana Edukard.
+    return `Actúa como un experto docente y diseñador de juegos de cartas coleccionables (TCG).
+Crea una colección de ${cardCount} cartas coleccionables de temario sobre "${topicLabel}" (${subjectLabel}) para Magrana Edukard.
 ${notesBlock}
 REGLAS ESTRICTAS:
 1. Devuelve EXCLUSIVAMENTE un array JSON válido (sin texto antes ni después, sin bloques markdown).
@@ -55,16 +55,12 @@ REGLAS ESTRICTAS:
    - ~5% "legendary" (conceptos clave troncales del tema)
 3. Cada objeto del array debe tener exactamente esta estructura:
 {
-  "title": "Nombre corto del concepto (máx 45 caracteres)",
-  "summary": "Explicación clara y concisa para repasar en 1-2 frases (máx 180 caracteres)",
+  "title": "Nombre corto del concepto (máx 40 caracteres)",
+  "summary": "Descripción clara y concisa del concepto para repasar en 1-2 frases (máx 160 caracteres)",
   "rarity": "common" | "rare" | "epic" | "legendary",
   "icon": "un único emoji representativo",
-  "color": "#6366f1",
-  "flash_question": "Pregunta rápida de repaso sobre este concepto",
-  "flash_options": ["Opción A", "Opción B", "Opción C", "Opción D"],
-  "flash_correct_index": 0
-}
-4. Asegúrate de que "flash_correct_index" sea un número entre 0 y 3 y que las 4 opciones sean plausibles y en español.`;
+  "color": "#6366f1"
+}`;
   }, [title, subject, cardCount, syllabusText]);
 
   const handleCopyPrompt = async () => {
@@ -151,8 +147,10 @@ REGLAS ESTRICTAS:
           rarity,
           icon: String(item.icon || item.icono || '📘').trim().slice(0, 4),
           color: String(item.color || '#6366f1').trim(),
-          flash_question: String(item.flash_question || item.question || item.pregunta || '').trim(),
-          flash_options: opts,
+          flash_question: item.flash_question || item.question || item.pregunta
+            ? String(item.flash_question || item.question || item.pregunta).trim()
+            : '',
+          flash_options: Array.isArray(rawOpts) && rawOpts.length >= 2 ? rawOpts.slice(0, 4).map(String) : [],
           flash_correct_index: correctIdx,
         };
       });

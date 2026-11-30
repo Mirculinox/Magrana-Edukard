@@ -10,6 +10,7 @@ import {
   type EdukardRoom,
   type EdukardCollection,
   type EdukardCard,
+  type EdukardQuestion,
   type EdukardWallet,
   type EdukardInventoryItem,
   type EdukardRedemption,
@@ -114,6 +115,7 @@ export default function StudentRoom() {
   const [selectedPackCollectionId, setSelectedPackCollectionId] = useState<string>('mixed');
   const [albumCollectionFilter, setAlbumCollectionFilter] = useState<string>('all');
   const [allCards, setAllCards] = useState<EdukardCard[]>([]);
+  const [roomQuestions, setRoomQuestions] = useState<EdukardQuestion[]>([]);
   const [wallet, setWallet] = useState<EdukardWallet | null>(null);
   const [inventory, setInventory] = useState<EdukardInventoryItem[]>([]);
   const [redemptions, setRedemptions] = useState<EdukardRedemption[]>([]);
@@ -133,6 +135,7 @@ export default function StudentRoom() {
   const [playStep, setPlayStep] = useState<'sacrifice' | 'flash' | 'confirm'>('sacrifice');
   const [sacrificeSelection, setSacrificeSelection] = useState<Record<string, number>>({});
   const [playFlashCard, setPlayFlashCard] = useState<EdukardCard | null>(null);
+  const [playFlashBankQuestion, setPlayFlashBankQuestion] = useState<EdukardQuestion | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playResultBanner, setPlayResultBanner] = useState<{ kind: 'success' | 'danger'; text: string } | null>(null);
 
@@ -182,6 +185,26 @@ export default function StudentRoom() {
 
       const merged = [...((studyRes.data || []) as EdukardCard[]), ...((privRes.data || []) as EdukardCard[])];
       setAllCards(merged);
+
+      // Cargar Preguntas Flash desde los Bancos de Preguntas activos en esta gamificación (SQL v5)
+      try {
+        const { data: rqbRows } = await supabase
+          .from('edukard_room_question_banks')
+          .select('bank_id')
+          .eq('room_id', roomRow.id);
+        const bankIds = (rqbRows || []).map((x: any) => x.bank_id).filter(Boolean);
+        if (bankIds.length > 0) {
+          const { data: qRows } = await supabase
+            .from('edukard_questions')
+            .select('*')
+            .in('bank_id', bankIds);
+          setRoomQuestions((qRows || []) as EdukardQuestion[]);
+        } else {
+          setRoomQuestions([]);
+        }
+      } catch {
+        setRoomQuestions([]);
+      }
 
       if (studentKey && studentName.trim()) {
         const { data: wData } = await supabase.rpc('edukard_ensure_wallet', {
@@ -350,8 +373,23 @@ export default function StudentRoom() {
     }
   };
 
-  const pickFlashQuestionForCard = (card: EdukardCard): EdukardCard | null => {
-    if (!room?.require_flash_on_play) return null;
+  const pickFlashQuestionForCard = (
+    card: EdukardCard
+  ): { bankQuestion: EdukardQuestion | null; legacyCard: EdukardCard | null } => {
+    if (!room?.require_flash_on_play) return { bankQuestion: null, legacyCard: null };
+
+    // 1. Prioridad: Preguntas de los Bancos de Preguntas activos en esta gamificación
+    const validBankQuestions = roomQuestions.filter(
+      (q) => q.question && Array.isArray(q.options) && q.options.length >= 2
+    );
+    if (validBankQuestions.length > 0) {
+      return {
+        bankQuestion: validBankQuestions[Math.floor(Math.random() * validBankQuestions.length)],
+        legacyCard: null,
+      };
+    }
+
+    // 2. Fallback legacy: preguntas antiguas asociadas a cartas si no hay bancos vinculados aún
     const discoveredWithQ = studyCards.filter(
       (c) =>
         Boolean(invByCardId[c.id]?.ever_owned) &&
@@ -359,17 +397,22 @@ export default function StudentRoom() {
         Array.isArray(c.flash_options) &&
         c.flash_options.length >= 2
     );
-    // Si la carta de privilegio pertenece a una asignatura concreta, priorizar preguntas de esa colección
     if (card.scope_collection_id) {
       const scopedPool = discoveredWithQ.filter((c) => c.collection_id === card.scope_collection_id);
       if (scopedPool.length > 0) {
-        return scopedPool[Math.floor(Math.random() * scopedPool.length)];
+        return {
+          bankQuestion: null,
+          legacyCard: scopedPool[Math.floor(Math.random() * scopedPool.length)],
+        };
       }
     }
     if (discoveredWithQ.length > 0) {
-      return discoveredWithQ[Math.floor(Math.random() * discoveredWithQ.length)];
+      return {
+        bankQuestion: null,
+        legacyCard: discoveredWithQ[Math.floor(Math.random() * discoveredWithQ.length)],
+      };
     }
-    return null;
+    return { bankQuestion: null, legacyCard: null };
   };
 
   const startPlayCardFlow = (card: EdukardCard) => {
@@ -379,8 +422,10 @@ export default function StudentRoom() {
       (card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') &&
       card.requirement_count > 0;
 
-    const flashQ = pickFlashQuestionForCard(card);
-    setPlayFlashCard(flashQ);
+    const picked = pickFlashQuestionForCard(card);
+    setPlayFlashBankQuestion(picked.bankQuestion);
+    setPlayFlashCard(picked.legacyCard);
+    const hasFlash = Boolean(picked.bankQuestion || picked.legacyCard);
 
     if (needsCustomSacrifice) {
       const eligible = getEligibleStudyCardsForPrivilege(card);
@@ -389,7 +434,7 @@ export default function StudentRoom() {
       setPlayStep('sacrifice');
     } else {
       setSacrificeSelection({});
-      setPlayStep(flashQ ? 'flash' : 'confirm');
+      setPlayStep(hasFlash ? 'flash' : 'confirm');
     }
   };
 
@@ -401,14 +446,20 @@ export default function StudentRoom() {
         .filter(([, count]) => count > 0)
         .map(([card_id, count]) => ({ card_id, count }));
 
+      const flashPassedForRpc = playFlashBankQuestion
+        ? selectedFlashOptionIdx === playFlashBankQuestion.correct_index
+        : playFlashCard === null
+        ? true
+        : false;
+
       const { data, error } = await supabase.rpc('edukard_play_card', {
         p_room_id: room.id,
         p_student_key: studentKey,
         p_student_name: studentName.trim(),
         p_card_id: playingCard.id,
-        p_flash_passed: playFlashCard === null ? true : false,
-        p_flash_card_id: playFlashCard ? playFlashCard.id : null,
-        p_flash_selected_index: selectedFlashOptionIdx,
+        p_flash_passed: flashPassedForRpc,
+        p_flash_card_id: playFlashBankQuestion ? null : playFlashCard ? playFlashCard.id : null,
+        p_flash_selected_index: playFlashBankQuestion ? null : selectedFlashOptionIdx,
         p_sacrificed_cards: sacrificedArr.length > 0 ? sacrificedArr : null,
       });
 
@@ -443,6 +494,7 @@ export default function StudentRoom() {
 
       setPlayingCard(null);
       setPlayFlashCard(null);
+      setPlayFlashBankQuestion(null);
       setSacrificeSelection({});
       await loadRoomData();
     } finally {
@@ -687,7 +739,7 @@ export default function StudentRoom() {
                 <h3 className="text-sm font-extrabold uppercase tracking-wider text-amber-300">
                   ✨ ¡Cartas obtenidas en este sobre!
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="max-w-3xl mx-auto grid grid-cols-2 sm:grid-cols-3 gap-4">
                   {drawnCards.map((dc, idx) => {
                     const fullCard = cardsById[dc.card_id] || ({
                       id: dc.card_id,
@@ -735,7 +787,7 @@ export default function StudentRoom() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                 {ownedPrivilegeCards.map((card) => {
                   const qty = invByCardId[card.id]?.quantity || 0;
                   const evalReq = evaluateCardRequirement(card);
@@ -853,7 +905,7 @@ export default function StudentRoom() {
                 El profesor todavía no ha activado ninguna colección de temario en esta sala.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                 {filteredAlbumStudyCards.map((card) => {
                   const inv = invByCardId[card.id];
                   return (
@@ -1045,17 +1097,17 @@ export default function StudentRoom() {
                 <button
                   type="button"
                   disabled={selectedSacrificeTotal !== playingCard.requirement_count}
-                  onClick={() => setPlayStep(playFlashCard ? 'flash' : 'confirm')}
+                  onClick={() => setPlayStep(playFlashBankQuestion || playFlashCard ? 'flash' : 'confirm')}
                   className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm cursor-pointer"
                 >
-                  {playFlashCard
+                  {playFlashBankQuestion || playFlashCard
                     ? 'Validar selección y pasar a Pregunta Flash →'
                     : 'Validar selección y continuar →'}
                 </button>
               </div>
             )}
 
-            {playStep === 'flash' && playFlashCard && (
+            {playStep === 'flash' && (playFlashBankQuestion || playFlashCard) && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -1066,11 +1118,18 @@ export default function StudentRoom() {
                 </div>
 
                 <p className="text-xs font-bold text-slate-400">
-                  Pregunta Flash de tu álbum ({playFlashCard.title}):
+                  {playFlashBankQuestion
+                    ? '⚡ Pregunta Flash del banco activo:'
+                    : `Pregunta Flash de tu álbum (${playFlashCard?.title}):`}
                 </p>
-                <p className="text-sm font-extrabold text-white">{playFlashCard.flash_question}</p>
+                <p className="text-sm font-extrabold text-white">
+                  {playFlashBankQuestion ? playFlashBankQuestion.question : playFlashCard?.flash_question}
+                </p>
                 <div className="space-y-2">
-                  {(playFlashCard.flash_options || []).map((opt, idx) => (
+                  {(playFlashBankQuestion
+                    ? playFlashBankQuestion.options
+                    : playFlashCard?.flash_options || []
+                  ).map((opt, idx) => (
                     <button
                       key={idx}
                       type="button"
