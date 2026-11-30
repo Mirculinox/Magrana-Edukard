@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import confetti from 'canvas-confetti';
-import { Coins, Sparkles, BookOpen, PackageOpen, CheckCircle2, X } from 'lucide-react';
+import { Coins, Layers, BookOpen, PackageOpen, CheckCircle2, X } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import CardVisual from '../components/CardVisual';
 import {
@@ -384,7 +384,7 @@ export default function StudentRoom() {
               tab === 'hand' ? 'bg-rose-500 text-white' : 'bg-slate-900 text-slate-300 border border-white/10'
             }`}
           >
-            <Sparkles className="w-4 h-4" />
+            <Layers className="w-4 h-4" />
             <span>Cartas de Privilegio ({ownedPrivilegeCards.length})</span>
           </button>
           <button

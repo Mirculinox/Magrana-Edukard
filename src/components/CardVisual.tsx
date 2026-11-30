@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, Lock, Sparkles, BookOpen } from 'lucide-react';
+import { Flame, Lock, Play, BookOpen } from 'lucide-react';
 import { RARITY_META, type EdukardCard } from '../types/edukard';
 
 interface CardVisualProps {
@@ -117,7 +117,7 @@ export default function CardVisual({
                   : 'bg-slate-800/80 text-slate-400 border border-slate-700 cursor-not-allowed'
               }`}
             >
-              {canPlay ? <Sparkles className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {canPlay ? <Play className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
               <span>{canPlay ? 'Jugar carta' : 'Bloqueada'}</span>
             </button>
           )}
