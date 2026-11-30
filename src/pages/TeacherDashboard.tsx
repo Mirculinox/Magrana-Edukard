@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import AiCollectionModal from '../components/AiCollectionModal';
 import CollectionCardsModal from '../components/CollectionCardsModal';
 import QuestionBankManager from '../components/QuestionBankManager';
+import CardVisual from '../components/CardVisual';
 import { HelpGuideButton } from '../components/HelpGuideButton';
 import { DEFAULT_PRIVILEGE_CARDS, PRIVILEGE_TEMPLATE_CATALOG, generateRoomCode, type DefaultPrivilegeCardTemplate } from '../utils/defaultPrivileges';
 import {
@@ -105,11 +106,19 @@ export default function TeacherDashboard() {
   });
   const [showPrivilegeCatalog, setShowPrivilegeCatalog] = useState(false);
   const [showNewPrivilegeForm, setShowNewPrivilegeForm] = useState(false);
+  const [previewPrivCard, setPreviewPrivCard] = useState<EdukardCard | null>(null);
   const [newPrivTitle, setNewPrivTitle] = useState('');
   const [newPrivSummary, setNewPrivSummary] = useState('');
   const [newPrivIcon, setNewPrivIcon] = useState('⭐');
   const [newPrivRarity, setNewPrivRarity] = useState<CardRarity>('rare');
+  const [newPrivReqType, setNewPrivReqType] = useState<RequirementType>('collection_count');
   const [newPrivReqCount, setNewPrivReqCount] = useState(3);
+  const [newPrivReqMix, setNewPrivReqMix] = useState<Record<CardRarity, number>>({
+    common: 2,
+    rare: 0,
+    epic: 0,
+    legendary: 1,
+  });
   const [newPrivScopeColId, setNewPrivScopeColId] = useState<string>('');
   const [newPrivEffectType, setNewPrivEffectType] = useState<CardEffectType>('manual');
   const [newPrivEffectCoins, setNewPrivEffectCoins] = useState<number>(20);
@@ -125,6 +134,12 @@ export default function TeacherDashboard() {
   const [editPrivReqCount, setEditPrivReqCount] = useState<number>(1);
   const [editPrivReqRarity, setEditPrivReqRarity] = useState<CardRarity>('rare');
   const [editPrivReqCardId, setEditPrivReqCardId] = useState<string>('');
+  const [editPrivReqMix, setEditPrivReqMix] = useState<Record<CardRarity, number>>({
+    common: 2,
+    rare: 0,
+    epic: 0,
+    legendary: 1,
+  });
   const [newRoomTitle, setNewRoomTitle] = useState('');
   const [newRoomSubject, setNewRoomSubject] = useState('');
   const [newRoomPackCost, setNewRoomPackCost] = useState(30);
@@ -457,8 +472,19 @@ export default function TeacherDashboard() {
     });
   }, [selectedRoom]);
 
-  const formatPrivilegeRequirement = (card: EdukardCard): string => {
+  const formatPrivilegeRequirement = (card: Pick<EdukardCard, 'requirement_type' | 'requirement_count' | 'requirement_rarity' | 'requirement_card_id' | 'requirement_rarities' | 'scope_label'>): string => {
     if (card.requirement_type === 'none') return 'Solo consume esta carta';
+    if (card.requirement_type === 'rarity_mix' && card.requirement_rarities) {
+      const parts = (['common', 'rare', 'epic', 'legendary'] as CardRarity[])
+        .map((r) => {
+          const n = Math.max(0, Number(card.requirement_rarities?.[r]) || 0);
+          if (n <= 0) return null;
+          return `${n} ${RARITY_META[r].label}${n > 1 ? 's' : ''}`;
+        })
+        .filter(Boolean);
+      if (parts.length === 0) return 'Solo consume esta carta';
+      return `Sacrifica ${parts.join(' + ')} de temario`;
+    }
     if (card.requirement_type === 'collection_count') {
       return `Sacrifica ${card.requirement_count} ${card.requirement_count === 1 ? 'carta' : 'cartas'} de temario`;
     }
@@ -652,6 +678,22 @@ export default function TeacherDashboard() {
       ? roomActiveCollections.find((c) => c.id === newPrivScopeColId)
       : null;
     const isCoins = newPrivEffectType === 'coins' && newPrivEffectCoins > 0;
+    const mixTotal =
+      newPrivReqType === 'rarity_mix'
+        ? (['common', 'rare', 'epic', 'legendary'] as CardRarity[]).reduce(
+            (s, r) => s + Math.max(0, Number(newPrivReqMix[r]) || 0),
+            0
+          )
+        : 0;
+    const effectiveReqType: RequirementType =
+      newPrivReqType === 'rarity_mix'
+        ? mixTotal > 0
+          ? 'rarity_mix'
+          : 'none'
+        : newPrivReqType === 'collection_count' && newPrivReqCount <= 0
+        ? 'none'
+        : newPrivReqType;
+
     const row = {
       teacher_id: user.id,
       room_id: selectedRoomId,
@@ -665,9 +707,15 @@ export default function TeacherDashboard() {
       rarity: newPrivRarity,
       icon: newPrivIcon.trim() || (isCoins ? '🪙' : '⭐'),
       color: colorByRarity[newPrivRarity],
-      requirement_type: newPrivReqCount > 0 ? 'collection_count' : 'none',
+      requirement_type: effectiveReqType,
       requirement_rarity: null,
-      requirement_count: Math.max(0, newPrivReqCount),
+      requirement_count:
+        effectiveReqType === 'rarity_mix'
+          ? mixTotal
+          : effectiveReqType === 'none'
+          ? 0
+          : Math.max(1, newPrivReqCount),
+      requirement_rarities: effectiveReqType === 'rarity_mix' ? newPrivReqMix : null,
       consume_requirements: true,
       requires_teacher_validation: !isCoins,
       scope_collection_id: scopedCol ? scopedCol.id : null,
@@ -677,15 +725,24 @@ export default function TeacherDashboard() {
       is_active: true,
     };
     const { error } = await supabase.from('edukard_cards').insert(row);
-    if (error && /scope_collection_id|effect_type|column/i.test(error.message || '')) {
-      const { scope_collection_id: _s, scope_label: _sl, effect_type: _et, effect_coins: _ec, ...fallbackRow } = row;
+    if (error && /scope_collection_id|effect_type|requirement_rarities|column/i.test(error.message || '')) {
+      const {
+        scope_collection_id: _s,
+        scope_label: _sl,
+        effect_type: _et,
+        effect_coins: _ec,
+        requirement_rarities: _rr,
+        ...fallbackRow
+      } = row;
       await supabase.from('edukard_cards').insert(fallbackRow);
     }
     setNewPrivTitle('');
     setNewPrivSummary('');
     setNewPrivIcon('⭐');
     setNewPrivRarity('rare');
+    setNewPrivReqType('collection_count');
     setNewPrivReqCount(3);
+    setNewPrivReqMix({ common: 2, rare: 0, epic: 0, legendary: 1 });
     setNewPrivScopeColId('');
     setNewPrivEffectType('manual');
     setNewPrivEffectCoins(20);
@@ -2275,123 +2332,211 @@ export default function TeacherDashboard() {
                         </div>
                       )}
 
-                      {/* Formulario para crear una carta de privilegio personalizada */}
-                      {showNewPrivilegeForm && (
-                        <form
-                          onSubmit={handleCreateCustomPrivilege}
-                          className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                              Crear carta de privilegio personalizada
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setShowNewPrivilegeForm(false)}
-                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                            <input
-                              type="text"
-                              maxLength={4}
-                              value={newPrivIcon}
-                              onChange={(e) => setNewPrivIcon(e.target.value)}
-                              placeholder="⭐"
-                              className="sm:col-span-2 px-3 py-2 rounded-xl magrana-input text-center text-base"
-                              title="Emoji de la carta"
-                            />
-                            <input
-                              type="text"
-                              required
-                              value={newPrivTitle}
-                              onChange={(e) => setNewPrivTitle(e.target.value)}
-                              placeholder="Título (ej. Bonus de Examen +0,25)"
-                              className="sm:col-span-6 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
-                            />
-                            <select
-                              value={newPrivRarity}
-                              onChange={(e) => setNewPrivRarity(e.target.value as CardRarity)}
-                              className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
-                            >
-                              <option value="common">Común</option>
-                              <option value="rare">Rara</option>
-                              <option value="epic">Épica</option>
-                              <option value="legendary">Legendaria</option>
-                            </select>
-                          </div>
-                          <input
-                            type="text"
-                            required
-                            value={newPrivSummary}
-                            onChange={(e) => setNewPrivSummary(e.target.value)}
-                            placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen o recibe 25 monedas extra)"
-                            className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
-                          />
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                              <span className="block">Ámbito / Asignatura:</span>
-                              <select
-                                value={newPrivScopeColId}
-                                onChange={(e) => setNewPrivScopeColId(e.target.value)}
-                                className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                      {/* Formulario para crear una carta de privilegio personalizada (con vista previa TCG en vivo) */}
+                      {showNewPrivilegeForm && (() => {
+                        const newScoped = newPrivScopeColId
+                          ? roomActiveCollections.find((c) => c.id === newPrivScopeColId)
+                          : null;
+                        const newPreviewDraft: EdukardCard = {
+                          id: 'preview-new',
+                          teacher_id: user?.id || '',
+                          collection_id: null,
+                          room_id: selectedRoom.id,
+                          kind: 'privilege',
+                          title: newPrivTitle.trim() || 'Nuevo Privilegio',
+                          summary:
+                            newPrivSummary.trim() ||
+                            (newPrivEffectType === 'coins'
+                              ? `Recibe +${newPrivEffectCoins} monedas al instante.`
+                              : 'Efecto personalizado definido por el docente.'),
+                          rarity: newPrivRarity,
+                          icon: newPrivIcon.trim() || '⭐',
+                          color: '#d97706',
+                          flash_question: null,
+                          flash_options: [],
+                          flash_correct_index: 0,
+                          requirement_type: newPrivReqType,
+                          requirement_card_id: null,
+                          requirement_rarity: null,
+                          requirement_count: newPrivReqCount,
+                          requirement_rarities: newPrivReqType === 'rarity_mix' ? newPrivReqMix : null,
+                          consume_requirements: true,
+                          requires_teacher_validation: newPrivEffectType !== 'coins',
+                          scope_label: newScoped ? (newScoped.subject || newScoped.title) : null,
+                          effect_type: newPrivEffectType,
+                          effect_coins: newPrivEffectType === 'coins' ? newPrivEffectCoins : 0,
+                          is_active: true,
+                        };
+                        return (
+                          <form
+                            onSubmit={handleCreateCustomPrivilege}
+                            className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                Crear carta de privilegio personalizada
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPrivilegeForm(false)}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                               >
-                                <option value="">🌍 Global (toda la gamificación)</option>
-                                {roomActiveCollections.map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    📚 Solo {c.subject || c.title} ({c.title})
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                              <span className="block">Tipo de efecto:</span>
-                              <div className="flex items-center gap-2">
-                                <select
-                                  value={newPrivEffectType}
-                                  onChange={(e) => setNewPrivEffectType(e.target.value as CardEffectType)}
-                                  className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                >
-                                  <option value="manual">🎓 Privilegio en aula (validación docente)</option>
-                                  <option value="coins">🪙 Monedas automáticas al instante</option>
-                                </select>
-                                {newPrivEffectType === 'coins' && (
+                                <X size={15} />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                              <div className="lg:col-span-8 space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                                   <input
-                                    type="number"
-                                    min={5}
-                                    max={500}
-                                    value={newPrivEffectCoins}
-                                    onChange={(e) => setNewPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
-                                    className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
-                                    title="Monedas otorgadas"
+                                    type="text"
+                                    maxLength={4}
+                                    value={newPrivIcon}
+                                    onChange={(e) => setNewPrivIcon(e.target.value)}
+                                    placeholder="⭐"
+                                    className="sm:col-span-2 px-3 py-2 rounded-xl magrana-input text-center text-base"
+                                    title="Emoji de la carta"
                                   />
-                                )}
+                                  <input
+                                    type="text"
+                                    required
+                                    value={newPrivTitle}
+                                    onChange={(e) => setNewPrivTitle(e.target.value)}
+                                    placeholder="Título (ej. Bonus de Examen +0,25)"
+                                    className="sm:col-span-6 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
+                                  />
+                                  <select
+                                    value={newPrivRarity}
+                                    onChange={(e) => setNewPrivRarity(e.target.value as CardRarity)}
+                                    className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
+                                  >
+                                    <option value="common">Común</option>
+                                    <option value="rare">Rara</option>
+                                    <option value="epic">Épica</option>
+                                    <option value="legendary">Legendaria</option>
+                                  </select>
+                                </div>
+                                <input
+                                  type="text"
+                                  required
+                                  value={newPrivSummary}
+                                  onChange={(e) => setNewPrivSummary(e.target.value)}
+                                  placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen)"
+                                  className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                                />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                                    <span className="block">Ámbito / Asignatura:</span>
+                                    <select
+                                      value={newPrivScopeColId}
+                                      onChange={(e) => setNewPrivScopeColId(e.target.value)}
+                                      className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                    >
+                                      <option value="">🌍 Global (toda la gamificación)</option>
+                                      {roomActiveCollections.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          📚 Solo {c.subject || c.title} ({c.title})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                                    <span className="block">Tipo de efecto:</span>
+                                    <div className="flex items-center gap-2">
+                                      <select
+                                        value={newPrivEffectType}
+                                        onChange={(e) => setNewPrivEffectType(e.target.value as CardEffectType)}
+                                        className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                      >
+                                        <option value="manual">🎓 Privilegio en aula (validación docente)</option>
+                                        <option value="coins">🪙 Monedas automáticas al instante</option>
+                                      </select>
+                                      {newPrivEffectType === 'coins' && (
+                                        <input
+                                          type="number"
+                                          min={5}
+                                          max={500}
+                                          value={newPrivEffectCoins}
+                                          onChange={(e) => setNewPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
+                                          className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
+                                          title="Monedas otorgadas"
+                                        />
+                                      )}
+                                    </div>
+                                  </label>
+                                </div>
+                                <div className="space-y-2 pt-1">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                    <span>Requisito de sacrificio:</span>
+                                    <select
+                                      value={newPrivReqType}
+                                      onChange={(e) => setNewPrivReqType(e.target.value as RequirementType)}
+                                      className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                    >
+                                      <option value="none">Ninguno (solo destruir esta)</option>
+                                      <option value="collection_count">Sacrificar X cartas de temario</option>
+                                      <option value="rarity_mix">Combinación por rarezas (ej. 2 Comunes + 1 Legendaria)</option>
+                                    </select>
+                                    {newPrivReqType === 'collection_count' && (
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={20}
+                                        value={newPrivReqCount}
+                                        onChange={(e) => setNewPrivReqCount(Math.max(1, Number(e.target.value) || 1))}
+                                        className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
+                                      />
+                                    )}
+                                  </div>
+                                  {newPrivReqType === 'rarity_mix' && (
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                      {(['common', 'rare', 'epic', 'legendary'] as CardRarity[]).map((r) => (
+                                        <label
+                                          key={r}
+                                          className="p-2 rounded-lg bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-between gap-1"
+                                        >
+                                          <span>{RARITY_META[r].label}</span>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={15}
+                                            value={newPrivReqMix[r] || 0}
+                                            onChange={(e) =>
+                                              setNewPrivReqMix((prev) => ({
+                                                ...prev,
+                                                [r]: Math.max(0, Number(e.target.value) || 0),
+                                              }))
+                                            }
+                                            className="w-12 px-1.5 py-0.5 rounded magrana-input text-center font-black"
+                                          />
+                                        </label>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="flex justify-end">
+                                  <button
+                                    type="submit"
+                                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                                  >
+                                    Guardar carta
+                                  </button>
+                                </div>
                               </div>
-                            </label>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                              <span>Cartas de temario a sacrificar:</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={20}
-                                value={newPrivReqCount}
-                                onChange={(e) => setNewPrivReqCount(Math.max(0, Number(e.target.value) || 0))}
-                                className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
-                              />
-                            </label>
-                            <button
-                              type="submit"
-                              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
-                            >
-                              Guardar carta
-                            </button>
-                          </div>
-                        </form>
-                      )}
+                              <div className="lg:col-span-4 max-w-[210px] w-full mx-auto">
+                                <div className="text-[10px] font-black uppercase tracking-wider text-center text-slate-500 dark:text-slate-400 mb-1.5">
+                                  Vista previa TCG
+                                </div>
+                                <CardVisual
+                                  card={newPreviewDraft}
+                                  requirementLabel={formatPrivilegeRequirement(newPreviewDraft)}
+                                  canPlay={true}
+                                  compact
+                                />
+                              </div>
+                            </div>
+                          </form>
+                        );
+                      })()}
 
                       {/* Grid limpio de cartas de privilegio */}
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -2411,7 +2556,26 @@ export default function TeacherDashboard() {
                                   : 'magrana-well opacity-60 space-y-2.5'
                               }`}
                             >
-                              {isEditing ? (
+                              {isEditing ? (() => {
+                                const editScoped = editPrivScopeColId
+                                  ? roomActiveCollections.find((c) => c.id === editPrivScopeColId)
+                                  : null;
+                                const editPreviewDraft: EdukardCard = {
+                                  ...card,
+                                  title: editPrivTitle.trim() || card.title,
+                                  summary: editPrivSummary.trim() || card.summary,
+                                  icon: editPrivIcon.trim() || card.icon,
+                                  rarity: editPrivRarity,
+                                  scope_label: editScoped ? (editScoped.subject || editScoped.title) : null,
+                                  effect_type: editPrivEffectType,
+                                  effect_coins: editPrivEffectType === 'coins' ? editPrivEffectCoins : 0,
+                                  requirement_type: editPrivReqType,
+                                  requirement_count: editPrivReqCount,
+                                  requirement_rarity: editPrivReqRarity,
+                                  requirement_card_id: editPrivReqCardId || null,
+                                  requirement_rarities: editPrivReqType === 'rarity_mix' ? editPrivReqMix : null,
+                                };
+                                return (
                                 <div className="space-y-3">
                                   <div className="flex items-center justify-between">
                                     <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
@@ -2425,169 +2589,229 @@ export default function TeacherDashboard() {
                                       <X size={15} />
                                     </button>
                                   </div>
-                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                    <input
-                                      type="text"
-                                      maxLength={4}
-                                      value={editPrivIcon}
-                                      onChange={(e) => setEditPrivIcon(e.target.value)}
-                                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg magrana-input text-center text-base"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={editPrivTitle}
-                                      onChange={(e) => setEditPrivTitle(e.target.value)}
-                                      className="sm:col-span-6 px-3 py-1.5 rounded-lg magrana-input text-xs font-bold"
-                                    />
-                                    <select
-                                      value={editPrivRarity}
-                                      onChange={(e) => setEditPrivRarity(e.target.value as CardRarity)}
-                                      className="sm:col-span-4 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                    >
-                                      <option value="common">Común</option>
-                                      <option value="rare">Rara</option>
-                                      <option value="epic">Épica</option>
-                                      <option value="legendary">Legendaria</option>
-                                    </select>
-                                  </div>
-                                  <input
-                                    type="text"
-                                    value={editPrivSummary}
-                                    onChange={(e) => setEditPrivSummary(e.target.value)}
-                                    className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
-                                  />
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    <select
-                                      value={editPrivScopeColId}
-                                      onChange={(e) => setEditPrivScopeColId(e.target.value)}
-                                      className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                    >
-                                      <option value="">🌍 Ámbito Global</option>
-                                      {roomActiveCollections.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                          📚 Solo {c.subject || c.title} ({c.title})
-                                        </option>
-                                      ))}
-                                    </select>
-                                    <div className="flex items-center gap-2">
-                                      <select
-                                        value={editPrivEffectType}
-                                        onChange={(e) => setEditPrivEffectType(e.target.value as CardEffectType)}
-                                        className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                      >
-                                        <option value="manual">🎓 Privilegio manual</option>
-                                        <option value="coins">🪙 Monedas automáticas</option>
-                                      </select>
-                                      {editPrivEffectType === 'coins' && (
+                                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                                    <div className="lg:col-span-8 space-y-3">
+                                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                                         <input
-                                          type="number"
-                                          min={5}
-                                          max={500}
-                                          value={editPrivEffectCoins}
-                                          onChange={(e) => setEditPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
-                                          className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
+                                          type="text"
+                                          maxLength={4}
+                                          value={editPrivIcon}
+                                          onChange={(e) => setEditPrivIcon(e.target.value)}
+                                          className="sm:col-span-2 px-2.5 py-1.5 rounded-lg magrana-input text-center text-base"
                                         />
-                                      )}
+                                        <input
+                                          type="text"
+                                          value={editPrivTitle}
+                                          onChange={(e) => setEditPrivTitle(e.target.value)}
+                                          className="sm:col-span-6 px-3 py-1.5 rounded-lg magrana-input text-xs font-bold"
+                                        />
+                                        <select
+                                          value={editPrivRarity}
+                                          onChange={(e) => setEditPrivRarity(e.target.value as CardRarity)}
+                                          className="sm:col-span-4 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                        >
+                                          <option value="common">Común</option>
+                                          <option value="rare">Rara</option>
+                                          <option value="epic">Épica</option>
+                                          <option value="legendary">Legendaria</option>
+                                        </select>
+                                      </div>
+                                      <input
+                                        type="text"
+                                        value={editPrivSummary}
+                                        onChange={(e) => setEditPrivSummary(e.target.value)}
+                                        className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
+                                      />
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <select
+                                          value={editPrivScopeColId}
+                                          onChange={(e) => setEditPrivScopeColId(e.target.value)}
+                                          className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                        >
+                                          <option value="">🌍 Ámbito Global</option>
+                                          {roomActiveCollections.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                              📚 Solo {c.subject || c.title} ({c.title})
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <div className="flex items-center gap-2">
+                                          <select
+                                            value={editPrivEffectType}
+                                            onChange={(e) => setEditPrivEffectType(e.target.value as CardEffectType)}
+                                            className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                          >
+                                            <option value="manual">🎓 Privilegio manual</option>
+                                            <option value="coins">🪙 Monedas automáticas</option>
+                                          </select>
+                                          {editPrivEffectType === 'coins' && (
+                                            <input
+                                              type="number"
+                                              min={5}
+                                              max={500}
+                                              value={editPrivEffectCoins}
+                                              onChange={(e) => setEditPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
+                                              className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
+                                            />
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {/* Requisito al jugar */}
+                                      <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/70 text-xs">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="text-slate-600 dark:text-slate-300 font-bold">
+                                            Requisito al jugar:
+                                          </span>
+                                          <select
+                                            value={editPrivReqType}
+                                            onChange={(e) => setEditPrivReqType(e.target.value as RequirementType)}
+                                            className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-medium"
+                                          >
+                                            <option value="none">Ninguno (solo destruir esta)</option>
+                                            <option value="collection_count">Sacrificar X cartas de temario</option>
+                                            <option value="rarity_mix">Combinación por rarezas (ej. 2 Comunes + 1 Legendaria)</option>
+                                            <option value="rarity_count">Sacrificar X cartas de una rareza</option>
+                                            <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
+                                            <option value="same_card_copies">Tener X copias de esta misma carta</option>
+                                          </select>
+                                          {editPrivReqType !== 'none' && editPrivReqType !== 'rarity_mix' && (
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              max={20}
+                                              value={editPrivReqCount}
+                                              onChange={(e) => setEditPrivReqCount(Math.max(1, Number(e.target.value) || 1))}
+                                              className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center font-bold"
+                                            />
+                                          )}
+                                          {editPrivReqType === 'rarity_count' && (
+                                            <select
+                                              value={editPrivReqRarity}
+                                              onChange={(e) => setEditPrivReqRarity(e.target.value as CardRarity)}
+                                              className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                            >
+                                              <option value="common">Común</option>
+                                              <option value="rare">Rara</option>
+                                              <option value="epic">Épica</option>
+                                              <option value="legendary">Legendaria</option>
+                                            </select>
+                                          )}
+                                          {editPrivReqType === 'specific_card_copies' && (
+                                            <select
+                                              value={editPrivReqCardId}
+                                              onChange={(e) => setEditPrivReqCardId(e.target.value)}
+                                              className="px-2.5 py-1.5 rounded-lg magrana-input text-xs max-w-[240px]"
+                                            >
+                                              <option value="">Selecciona carta del temario...</option>
+                                              {roomStudyCards.map((sc) => (
+                                                <option key={sc.id} value={sc.id}>
+                                                  {sc.icon} {sc.title}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          )}
+                                        </div>
+
+                                        {editPrivReqType === 'rarity_mix' && (
+                                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                            {(['common', 'rare', 'epic', 'legendary'] as CardRarity[]).map((r) => (
+                                              <label
+                                                key={r}
+                                                className="p-2 rounded-lg bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-between gap-1"
+                                              >
+                                                <span>{RARITY_META[r].label}</span>
+                                                <input
+                                                  type="number"
+                                                  min={0}
+                                                  max={15}
+                                                  value={editPrivReqMix[r] || 0}
+                                                  onChange={(e) =>
+                                                    setEditPrivReqMix((prev) => ({
+                                                      ...prev,
+                                                      [r]: Math.max(0, Number(e.target.value) || 0),
+                                                    }))
+                                                  }
+                                                  className="w-12 px-1.5 py-0.5 rounded magrana-input text-center font-black"
+                                                />
+                                              </label>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="flex justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingPrivId(null)}
+                                          className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
+                                        >
+                                          Cancelar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const scoped = editPrivScopeColId
+                                              ? roomActiveCollections.find((c) => c.id === editPrivScopeColId)
+                                              : null;
+                                            const isCoins = editPrivEffectType === 'coins' && editPrivEffectCoins > 0;
+                                            const mixTotal =
+                                              editPrivReqType === 'rarity_mix'
+                                                ? (['common', 'rare', 'epic', 'legendary'] as CardRarity[]).reduce(
+                                                    (s, r) => s + Math.max(0, Number(editPrivReqMix[r]) || 0),
+                                                    0
+                                                  )
+                                                : 0;
+                                            const finalReqType: RequirementType =
+                                              editPrivReqType === 'rarity_mix' && mixTotal <= 0 ? 'none' : editPrivReqType;
+                                            await handleUpdatePrivilegeCard(card.id, {
+                                              title: editPrivTitle.trim() || card.title,
+                                              summary: editPrivSummary.trim() || card.summary,
+                                              icon: editPrivIcon.trim() || card.icon,
+                                              rarity: editPrivRarity,
+                                              scope_collection_id: scoped ? scoped.id : null,
+                                              scope_label: scoped ? (scoped.subject || scoped.title) : null,
+                                              effect_type: isCoins ? 'coins' : 'manual',
+                                              effect_coins: isCoins ? editPrivEffectCoins : 0,
+                                              requires_teacher_validation: !isCoins,
+                                              requirement_type: finalReqType,
+                                              requirement_count:
+                                                finalReqType === 'none'
+                                                  ? 0
+                                                  : finalReqType === 'rarity_mix'
+                                                  ? mixTotal
+                                                  : Math.max(1, editPrivReqCount),
+                                              requirement_rarity: finalReqType === 'rarity_count' ? editPrivReqRarity : null,
+                                              requirement_card_id:
+                                                finalReqType === 'specific_card_copies'
+                                                  ? editPrivReqCardId || null
+                                                  : null,
+                                              requirement_rarities: finalReqType === 'rarity_mix' ? editPrivReqMix : null,
+                                            });
+                                            setEditingPrivId(null);
+                                            showToast('Privilegio actualizado');
+                                          }}
+                                          className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                                        >
+                                          Guardar cambios
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="lg:col-span-4 max-w-[210px] w-full mx-auto">
+                                      <div className="text-[10px] font-black uppercase tracking-wider text-center text-slate-500 dark:text-slate-400 mb-1.5">
+                                        Vista previa TCG
+                                      </div>
+                                      <CardVisual
+                                        card={editPreviewDraft}
+                                        requirementLabel={formatPrivilegeRequirement(editPreviewDraft)}
+                                        canPlay={true}
+                                        compact
+                                      />
                                     </div>
                                   </div>
-
-                                  {/* Requisito al jugar (ahora vive solo dentro de Editar) */}
-                                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/70 text-xs">
-                                    <span className="text-slate-600 dark:text-slate-300 font-bold">
-                                      Requisito al jugar:
-                                    </span>
-                                    <select
-                                      value={editPrivReqType}
-                                      onChange={(e) => setEditPrivReqType(e.target.value as RequirementType)}
-                                      className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-medium"
-                                    >
-                                      <option value="none">Ninguno (solo destruir esta)</option>
-                                      <option value="collection_count">Sacrificar X cartas de temario</option>
-                                      <option value="rarity_count">Sacrificar X cartas de una rareza</option>
-                                      <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
-                                      <option value="same_card_copies">Tener X copias de esta misma carta</option>
-                                    </select>
-                                    {editPrivReqType !== 'none' && (
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={20}
-                                        value={editPrivReqCount}
-                                        onChange={(e) => setEditPrivReqCount(Math.max(1, Number(e.target.value) || 1))}
-                                        className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center font-bold"
-                                      />
-                                    )}
-                                    {editPrivReqType === 'rarity_count' && (
-                                      <select
-                                        value={editPrivReqRarity}
-                                        onChange={(e) => setEditPrivReqRarity(e.target.value as CardRarity)}
-                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                      >
-                                        <option value="common">Común</option>
-                                        <option value="rare">Rara</option>
-                                        <option value="epic">Épica</option>
-                                        <option value="legendary">Legendaria</option>
-                                      </select>
-                                    )}
-                                    {editPrivReqType === 'specific_card_copies' && (
-                                      <select
-                                        value={editPrivReqCardId}
-                                        onChange={(e) => setEditPrivReqCardId(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs max-w-[240px]"
-                                      >
-                                        <option value="">Selecciona carta del temario...</option>
-                                        {roomStudyCards.map((sc) => (
-                                          <option key={sc.id} value={sc.id}>
-                                            {sc.icon} {sc.title}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </div>
-
-                                  <div className="flex justify-end gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingPrivId(null)}
-                                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
-                                    >
-                                      Cancelar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const scoped = editPrivScopeColId
-                                          ? roomActiveCollections.find((c) => c.id === editPrivScopeColId)
-                                          : null;
-                                        const isCoins = editPrivEffectType === 'coins' && editPrivEffectCoins > 0;
-                                        await handleUpdatePrivilegeCard(card.id, {
-                                          title: editPrivTitle.trim() || card.title,
-                                          summary: editPrivSummary.trim() || card.summary,
-                                          icon: editPrivIcon.trim() || card.icon,
-                                          rarity: editPrivRarity,
-                                          scope_collection_id: scoped ? scoped.id : null,
-                                          scope_label: scoped ? (scoped.subject || scoped.title) : null,
-                                          effect_type: isCoins ? 'coins' : 'manual',
-                                          effect_coins: isCoins ? editPrivEffectCoins : 0,
-                                          requires_teacher_validation: !isCoins,
-                                          requirement_type: editPrivReqType,
-                                          requirement_count: editPrivReqType === 'none' ? 0 : Math.max(1, editPrivReqCount),
-                                          requirement_rarity: editPrivReqType === 'rarity_count' ? editPrivReqRarity : null,
-                                          requirement_card_id:
-                                            editPrivReqType === 'specific_card_copies'
-                                              ? editPrivReqCardId || null
-                                              : null,
-                                        });
-                                        setEditingPrivId(null);
-                                        showToast('Privilegio actualizado');
-                                      }}
-                                      className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
-                                    >
-                                      Guardar cambios
-                                    </button>
-                                  </div>
                                 </div>
-                              ) : (
+                                );
+                              })() : (
                                 <>
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="flex items-start gap-2.5 min-w-0">
@@ -2642,39 +2866,56 @@ export default function TeacherDashboard() {
                                         {card.scope_label ? `📚 ${card.scope_label}` : '🌍 Global'}
                                       </span>
                                     </div>
-                                    {canEditCard && (
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingPrivId(card.id);
-                                            setEditPrivTitle(card.title);
-                                            setEditPrivSummary(card.summary);
-                                            setEditPrivIcon(card.icon);
-                                            setEditPrivRarity(card.rarity);
-                                            setEditPrivScopeColId(card.scope_collection_id || '');
-                                            setEditPrivEffectType(card.effect_type || 'manual');
-                                            setEditPrivEffectCoins(card.effect_coins || 20);
-                                            setEditPrivReqType(card.requirement_type || 'none');
-                                            setEditPrivReqCount(card.requirement_count || 1);
-                                            setEditPrivReqRarity(card.requirement_rarity || 'rare');
-                                            setEditPrivReqCardId(card.requirement_card_id || '');
-                                          }}
-                                          className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <Edit3 className="w-3 h-3" />
-                                          <span>Editar</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeletePrivilegeCard(card.id)}
-                                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer"
-                                          title="Eliminar carta"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-                                    )}
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewPrivCard(card)}
+                                        className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-indigo-500/20 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                        title="Previsualizar carta TCG"
+                                      >
+                                        <Eye className="w-3 h-3" />
+                                        <span>Previsualizar</span>
+                                      </button>
+                                      {canEditCard && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingPrivId(card.id);
+                                              setEditPrivTitle(card.title);
+                                              setEditPrivSummary(card.summary);
+                                              setEditPrivIcon(card.icon);
+                                              setEditPrivRarity(card.rarity);
+                                              setEditPrivScopeColId(card.scope_collection_id || '');
+                                              setEditPrivEffectType(card.effect_type || 'manual');
+                                              setEditPrivEffectCoins(card.effect_coins || 20);
+                                              setEditPrivReqType(card.requirement_type || 'none');
+                                              setEditPrivReqCount(card.requirement_count || 1);
+                                              setEditPrivReqRarity(card.requirement_rarity || 'rare');
+                                              setEditPrivReqCardId(card.requirement_card_id || '');
+                                              setEditPrivReqMix({
+                                                common: Number(card.requirement_rarities?.common) || 0,
+                                                rare: Number(card.requirement_rarities?.rare) || 0,
+                                                epic: Number(card.requirement_rarities?.epic) || 0,
+                                                legendary: Number(card.requirement_rarities?.legendary) || 0,
+                                              });
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Edit3 className="w-3 h-3" />
+                                            <span>Editar</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeletePrivilegeCard(card.id)}
+                                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer"
+                                            title="Eliminar carta"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
                                   </div>
                                 </>
                               )}
@@ -3472,6 +3713,36 @@ export default function TeacherDashboard() {
           </div>
         )}
       </main>
+
+      {previewPrivCard && (
+        <div
+          onClick={() => setPreviewPrivCard(null)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[300px] space-y-3 animate-fade-in"
+          >
+            <div className="flex items-center justify-between text-white">
+              <span className="text-xs font-black uppercase tracking-wider text-amber-300">
+                Vista previa TCG
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewPrivCard(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <CardVisual
+              card={previewPrivCard}
+              requirementLabel={formatPrivilegeRequirement(previewPrivCard)}
+              canPlay={true}
+            />
+          </div>
+        </div>
+      )}
 
       {showAiModal && user?.id && (
         <AiCollectionModal

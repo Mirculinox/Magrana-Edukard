@@ -303,6 +303,28 @@ export default function StudentRoom() {
         label: `Destruye esta + ${card.requirement_count}x «${reqCard?.title || 'Carta requerida'}» (tienes ${have}/${card.requirement_count})`,
       };
     }
+    if (card.requirement_type === 'rarity_mix' && card.requirement_rarities) {
+      const eligible = getEligibleStudyCardsForPrivilege(card);
+      const entries = (['common', 'rare', 'epic', 'legendary'] as CardRarity[])
+        .map((r) => ({ r, need: Math.max(0, Number(card.requirement_rarities?.[r]) || 0) }))
+        .filter((x) => x.need > 0);
+      if (entries.length === 0) {
+        return { canPlay: true, label: 'Al jugarla, esta carta se destruye' };
+      }
+      const haveByR: Record<CardRarity, number> = { common: 0, rare: 0, epic: 0, legendary: 0 };
+      eligible.forEach((x) => {
+        haveByR[x.card.rarity] = (haveByR[x.card.rarity] || 0) + x.qty;
+      });
+      const ok = entries.every((x) => haveByR[x.r] >= x.need);
+      const parts = entries.map(
+        (x) => `${x.need} ${RARITY_META[x.r].label}${x.need > 1 ? 's' : ''} (${haveByR[x.r]}/${x.need})`
+      );
+      const scopeSuffix = card.scope_label ? ` de ${card.scope_label}` : '';
+      return {
+        canPlay: ok,
+        label: `Sacrifica${scopeSuffix}: ${parts.join(' + ')}`,
+      };
+    }
     if ((card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') && card.requirement_count > 0) {
       const eligible = getEligibleStudyCardsForPrivilege(card);
       const have = eligible.reduce((sum, x) => sum + x.qty, 0);
@@ -417,10 +439,17 @@ export default function StudentRoom() {
 
   const startPlayCardFlow = (card: EdukardCard) => {
     setPlayingCard(card);
+    const mixEntries =
+      card.requirement_type === 'rarity_mix' && card.requirement_rarities
+        ? (['common', 'rare', 'epic', 'legendary'] as CardRarity[])
+            .map((r) => ({ r, need: Math.max(0, Number(card.requirement_rarities?.[r]) || 0) }))
+            .filter((x) => x.need > 0)
+        : [];
     const needsCustomSacrifice =
       card.consume_requirements &&
-      (card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') &&
-      card.requirement_count > 0;
+      ((mixEntries.length > 0) ||
+        ((card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') &&
+          card.requirement_count > 0));
 
     const picked = pickFlashQuestionForCard(card);
     setPlayFlashBankQuestion(picked.bankQuestion);
@@ -429,8 +458,20 @@ export default function StudentRoom() {
 
     if (needsCustomSacrifice) {
       const eligible = getEligibleStudyCardsForPrivilege(card);
-      const smart = computeSmartSacrifice(eligible, card.requirement_count);
-      setSacrificeSelection(smart);
+      if (mixEntries.length > 0) {
+        const merged: Record<string, number> = {};
+        mixEntries.forEach(({ r, need }) => {
+          const ofRarity = eligible.filter((x) => x.card.rarity === r);
+          const pickedForR = computeSmartSacrifice(ofRarity, need);
+          Object.entries(pickedForR).forEach(([cid, cnt]) => {
+            merged[cid] = (merged[cid] || 0) + cnt;
+          });
+        });
+        setSacrificeSelection(merged);
+      } else {
+        const smart = computeSmartSacrifice(eligible, card.requirement_count);
+        setSacrificeSelection(smart);
+      }
       setPlayStep('sacrifice');
     } else {
       setSacrificeSelection({});
@@ -459,8 +500,9 @@ export default function StudentRoom() {
         p_card_id: playingCard.id,
         p_flash_passed: flashPassedForRpc,
         p_flash_card_id: playFlashBankQuestion ? null : playFlashCard ? playFlashCard.id : null,
-        p_flash_selected_index: playFlashBankQuestion ? null : selectedFlashOptionIdx,
+        p_flash_selected_index: playFlashBankQuestion ? selectedFlashOptionIdx : selectedFlashOptionIdx,
         p_sacrificed_cards: sacrificedArr.length > 0 ? sacrificedArr : null,
+        p_flash_question_id: playFlashBankQuestion ? playFlashBankQuestion.id : null,
       });
 
       if (error) {
@@ -575,7 +617,31 @@ export default function StudentRoom() {
         })();
 
   const selectedSacrificeTotal = Object.values(sacrificeSelection).reduce((a, b) => a + b, 0);
-  const eligibleForCurrentPlay = playingCard ? getEligibleStudyCardsForPrivilege(playingCard) : [];
+  const isRarityMixPlay = playingCard?.requirement_type === 'rarity_mix' && Boolean(playingCard?.requirement_rarities);
+  const requiredMixMap: Record<CardRarity, number> = {
+    common: Math.max(0, Number(playingCard?.requirement_rarities?.common) || 0),
+    rare: Math.max(0, Number(playingCard?.requirement_rarities?.rare) || 0),
+    epic: Math.max(0, Number(playingCard?.requirement_rarities?.epic) || 0),
+    legendary: Math.max(0, Number(playingCard?.requirement_rarities?.legendary) || 0),
+  };
+  const selectedByRarity: Record<CardRarity, number> = { common: 0, rare: 0, epic: 0, legendary: 0 };
+  Object.entries(sacrificeSelection).forEach(([cid, cnt]) => {
+    const c = cardsById[cid];
+    if (c && cnt > 0) selectedByRarity[c.rarity] = (selectedByRarity[c.rarity] || 0) + cnt;
+  });
+  const totalSacrificeNeeded = isRarityMixPlay
+    ? requiredMixMap.common + requiredMixMap.rare + requiredMixMap.epic + requiredMixMap.legendary
+    : playingCard?.requirement_count || 0;
+  const isSacrificeComplete = isRarityMixPlay
+    ? (['common', 'rare', 'epic', 'legendary'] as CardRarity[]).every(
+        (r) => selectedByRarity[r] === requiredMixMap[r]
+      )
+    : selectedSacrificeTotal === totalSacrificeNeeded;
+  const eligibleForCurrentPlay = playingCard
+    ? getEligibleStudyCardsForPrivilege(playingCard).filter(
+        ({ card: sc }) => !isRarityMixPlay || requiredMixMap[sc.rarity] > 0
+      )
+    : [];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
@@ -1013,7 +1079,7 @@ export default function StudentRoom() {
                   <div className="font-extrabold flex items-center gap-1.5">
                     <Flame className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>
-                      Paso 1 · Valida las {playingCard.requirement_count} cartas a sacrificar
+                      Paso 1 · Valida las {totalSacrificeNeeded} cartas a sacrificar
                       {playingCard.scope_label ? ` (${playingCard.scope_label})` : ''}
                     </span>
                   </div>
@@ -1022,23 +1088,41 @@ export default function StudentRoom() {
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between text-xs font-extrabold">
-                  <span className="text-slate-300">Cartas seleccionadas:</span>
-                  <span
-                    className={
-                      selectedSacrificeTotal === playingCard.requirement_count
-                        ? 'text-emerald-400'
-                        : 'text-amber-400'
-                    }
-                  >
-                    {selectedSacrificeTotal} / {playingCard.requirement_count}
-                  </span>
-                </div>
+                {isRarityMixPlay ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                    {(['common', 'rare', 'epic', 'legendary'] as CardRarity[])
+                      .filter((r) => requiredMixMap[r] > 0)
+                      .map((r) => {
+                        const done = selectedByRarity[r] === requiredMixMap[r];
+                        return (
+                          <span
+                            key={r}
+                            className={`px-2.5 py-1 rounded-lg border ${
+                              done
+                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                            }`}
+                          >
+                            {RARITY_META[r].label}: {selectedByRarity[r]}/{requiredMixMap[r]}
+                          </span>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-xs font-extrabold">
+                    <span className="text-slate-300">Cartas seleccionadas:</span>
+                    <span className={isSacrificeComplete ? 'text-emerald-400' : 'text-amber-400'}>
+                      {selectedSacrificeTotal} / {totalSacrificeNeeded}
+                    </span>
+                  </div>
+                )}
 
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                   {eligibleForCurrentPlay.map(({ card: sc, qty }) => {
                     const picked = sacrificeSelection[sc.id] || 0;
-                    const canAddMore = picked < qty && selectedSacrificeTotal < playingCard.requirement_count;
+                    const canAddMore = isRarityMixPlay
+                      ? picked < qty && selectedByRarity[sc.rarity] < requiredMixMap[sc.rarity]
+                      : picked < qty && selectedSacrificeTotal < totalSacrificeNeeded;
                     return (
                       <div
                         key={sc.id}
@@ -1096,7 +1180,7 @@ export default function StudentRoom() {
 
                 <button
                   type="button"
-                  disabled={selectedSacrificeTotal !== playingCard.requirement_count}
+                  disabled={!isSacrificeComplete}
                   onClick={() => setPlayStep(playFlashBankQuestion || playFlashCard ? 'flash' : 'confirm')}
                   className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm cursor-pointer"
                 >

@@ -6,7 +6,8 @@ export type RequirementType =
   | 'same_card_copies'
   | 'specific_card_copies'
   | 'rarity_count'
-  | 'collection_count';
+  | 'collection_count'
+  | 'rarity_mix';
 
 export interface EdukardRoom {
   id: string;
@@ -61,6 +62,7 @@ export interface EdukardCard {
   requirement_card_id: string | null;
   requirement_rarity: CardRarity | null;
   requirement_count: number;
+  requirement_rarities?: Partial<Record<CardRarity, number>> | null;
   consume_requirements: boolean;
   requires_teacher_validation: boolean;
   scope_collection_id?: string | null;
