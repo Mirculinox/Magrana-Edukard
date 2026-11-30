@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Flame, Lock, Play } from 'lucide-react';
 import { type CardRarity, type EdukardCard } from '../types/edukard';
+import CardArtwork from './CardArtwork';
 
 interface CardVisualProps {
   card: EdukardCard;
@@ -220,49 +221,40 @@ export default function CardVisual({
           </div>
         </div>
 
-        {/* 2. VENTANA DE ARTE / EMBLEMA (~42% altura) */}
+        {/* 2. VENTANA DE ARTE / ILUSTRACIÓN TCG (~42% altura) */}
         <div
-          className="relative z-10 mt-1.5 flex-[1.05] min-h-0 rounded-xl border-2 flex items-center justify-center overflow-hidden"
+          className="relative z-10 mt-1.5 flex-[1.08] min-h-0 rounded-xl border-2 flex items-center justify-center overflow-hidden"
           style={{
             background: theme.artBg,
             borderColor: `${theme.accent}70`,
             boxShadow: 'inset 0 0 18px rgba(0,0,0,0.35)',
           }}
         >
-          {/* Halo de color propio de la carta */}
-          {!isLockedInAlbum && (
-            <div
-              className="absolute w-24 h-24 rounded-full blur-2xl opacity-45 pointer-events-none"
-              style={{ backgroundColor: card.color || theme.accent }}
-            />
-          )}
+          <CardArtwork
+            card={card}
+            accent={theme.accent}
+            isLocked={isLockedInAlbum}
+            compact={compact}
+            hovering={tilt.hovering}
+          />
 
           {/* Ornamentos de esquina */}
           <span
-            className="absolute top-1 left-1.5 text-[9px] opacity-60 pointer-events-none"
+            className="absolute top-1 left-1.5 z-10 text-[9px] opacity-70 pointer-events-none"
             style={{ color: theme.accent }}
           >
             ✦
           </span>
           <span
-            className="absolute top-1 right-1.5 text-[9px] opacity-60 pointer-events-none"
+            className="absolute top-1 right-1.5 z-10 text-[9px] opacity-70 pointer-events-none"
             style={{ color: theme.accent }}
           >
             ✦
-          </span>
-
-          {/* Emblema / Icono central */}
-          <span
-            className={`relative z-10 drop-shadow-md transition-transform duration-200 ${
-              compact ? 'text-4xl' : 'text-5xl sm:text-6xl'
-            } ${tilt.hovering ? 'scale-110' : ''}`}
-          >
-            {isLockedInAlbum ? '❓' : card.icon || '🃏'}
           </span>
 
           {/* Etiqueta ¡NUEVA! */}
           {isNew && (
-            <span className="absolute top-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black uppercase tracking-wider shadow animate-pulse">
+            <span className="absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black uppercase tracking-wider shadow animate-pulse">
               ¡NUEVA!
             </span>
           )}
@@ -270,7 +262,7 @@ export default function CardVisual({
           {/* Etiqueta de monedas auto en privilegio */}
           {isCoinsPrivilege && !isLockedInAlbum && (
             <span
-              className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-black border"
+              className="absolute bottom-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md text-[9px] font-black border"
               style={{
                 backgroundColor: 'rgba(0,0,0,0.6)',
                 borderColor: '#FFD700',

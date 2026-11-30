@@ -110,6 +110,7 @@ export default function TeacherDashboard() {
   const [newPrivTitle, setNewPrivTitle] = useState('');
   const [newPrivSummary, setNewPrivSummary] = useState('');
   const [newPrivIcon, setNewPrivIcon] = useState('⭐');
+  const [newPrivImageUrl, setNewPrivImageUrl] = useState('');
   const [newPrivRarity, setNewPrivRarity] = useState<CardRarity>('rare');
   const [newPrivReqType, setNewPrivReqType] = useState<RequirementType>('collection_count');
   const [newPrivReqCount, setNewPrivReqCount] = useState(3);
@@ -126,6 +127,7 @@ export default function TeacherDashboard() {
   const [editPrivTitle, setEditPrivTitle] = useState('');
   const [editPrivSummary, setEditPrivSummary] = useState('');
   const [editPrivIcon, setEditPrivIcon] = useState('⭐');
+  const [editPrivImageUrl, setEditPrivImageUrl] = useState('');
   const [editPrivRarity, setEditPrivRarity] = useState<CardRarity>('rare');
   const [editPrivScopeColId, setEditPrivScopeColId] = useState<string>('');
   const [editPrivEffectType, setEditPrivEffectType] = useState<CardEffectType>('manual');
@@ -706,6 +708,7 @@ export default function TeacherDashboard() {
           : 'Efecto personalizado definido por el docente.'),
       rarity: newPrivRarity,
       icon: newPrivIcon.trim() || (isCoins ? '🪙' : '⭐'),
+      image_url: newPrivImageUrl.trim() || null,
       color: colorByRarity[newPrivRarity],
       requirement_type: effectiveReqType,
       requirement_rarity: null,
@@ -725,13 +728,14 @@ export default function TeacherDashboard() {
       is_active: true,
     };
     const { error } = await supabase.from('edukard_cards').insert(row);
-    if (error && /scope_collection_id|effect_type|requirement_rarities|column/i.test(error.message || '')) {
+    if (error && /scope_collection_id|effect_type|requirement_rarities|image_url|column/i.test(error.message || '')) {
       const {
         scope_collection_id: _s,
         scope_label: _sl,
         effect_type: _et,
         effect_coins: _ec,
         requirement_rarities: _rr,
+        image_url: _iu,
         ...fallbackRow
       } = row;
       await supabase.from('edukard_cards').insert(fallbackRow);
@@ -739,6 +743,7 @@ export default function TeacherDashboard() {
     setNewPrivTitle('');
     setNewPrivSummary('');
     setNewPrivIcon('⭐');
+    setNewPrivImageUrl('');
     setNewPrivRarity('rare');
     setNewPrivReqType('collection_count');
     setNewPrivReqCount(3);
@@ -2351,6 +2356,7 @@ export default function TeacherDashboard() {
                               : 'Efecto personalizado definido por el docente.'),
                           rarity: newPrivRarity,
                           icon: newPrivIcon.trim() || '⭐',
+                          image_url: newPrivImageUrl.trim() || null,
                           color: '#d97706',
                           flash_question: null,
                           flash_options: [],
@@ -2421,6 +2427,13 @@ export default function TeacherDashboard() {
                                   value={newPrivSummary}
                                   onChange={(e) => setNewPrivSummary(e.target.value)}
                                   placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen)"
+                                  className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                                />
+                                <input
+                                  type="url"
+                                  value={newPrivImageUrl}
+                                  onChange={(e) => setNewPrivImageUrl(e.target.value)}
+                                  placeholder="URL de imagen personalizada (opcional; si la dejas vacía usa ilustración TCG)"
                                   className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
                                 />
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2565,6 +2578,7 @@ export default function TeacherDashboard() {
                                   title: editPrivTitle.trim() || card.title,
                                   summary: editPrivSummary.trim() || card.summary,
                                   icon: editPrivIcon.trim() || card.icon,
+                                  image_url: editPrivImageUrl.trim() || null,
                                   rarity: editPrivRarity,
                                   scope_label: editScoped ? (editScoped.subject || editScoped.title) : null,
                                   effect_type: editPrivEffectType,
@@ -2620,6 +2634,13 @@ export default function TeacherDashboard() {
                                         type="text"
                                         value={editPrivSummary}
                                         onChange={(e) => setEditPrivSummary(e.target.value)}
+                                        className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
+                                      />
+                                      <input
+                                        type="url"
+                                        value={editPrivImageUrl}
+                                        onChange={(e) => setEditPrivImageUrl(e.target.value)}
+                                        placeholder="URL de imagen personalizada (opcional)"
                                         className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
                                       />
                                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2768,6 +2789,7 @@ export default function TeacherDashboard() {
                                               title: editPrivTitle.trim() || card.title,
                                               summary: editPrivSummary.trim() || card.summary,
                                               icon: editPrivIcon.trim() || card.icon,
+                                              image_url: editPrivImageUrl.trim() || null,
                                               rarity: editPrivRarity,
                                               scope_collection_id: scoped ? scoped.id : null,
                                               scope_label: scoped ? (scoped.subject || scoped.title) : null,
@@ -2885,6 +2907,7 @@ export default function TeacherDashboard() {
                                               setEditPrivTitle(card.title);
                                               setEditPrivSummary(card.summary);
                                               setEditPrivIcon(card.icon);
+                                              setEditPrivImageUrl(card.image_url || '');
                                               setEditPrivRarity(card.rarity);
                                               setEditPrivScopeColId(card.scope_collection_id || '');
                                               setEditPrivEffectType(card.effect_type || 'manual');

@@ -55,6 +55,7 @@ export interface EdukardCard {
   rarity: CardRarity;
   icon: string;
   color: string;
+  image_url?: string | null;
   flash_question: string | null;
   flash_options: string[];
   flash_correct_index: number;

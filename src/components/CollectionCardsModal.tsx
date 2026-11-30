@@ -39,6 +39,7 @@ export default function CollectionCardsModal({
   const [fTitle, setFTitle] = useState('');
   const [fSummary, setFSummary] = useState('');
   const [fRarity, setFRarity] = useState<CardRarity>('common');
+  const [fImageUrl, setFImageUrl] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadCards = useCallback(async () => {
@@ -67,6 +68,7 @@ export default function CollectionCardsModal({
     setFTitle(card.title || '');
     setFSummary(card.summary || '');
     setFRarity(card.rarity || 'common');
+    setFImageUrl(card.image_url || '');
   };
 
   const startNew = () => {
@@ -76,6 +78,7 @@ export default function CollectionCardsModal({
     setFTitle('');
     setFSummary('');
     setFRarity('common');
+    setFImageUrl('');
   };
 
   const handleSaveCard = async (e: React.FormEvent) => {
@@ -89,6 +92,7 @@ export default function CollectionCardsModal({
         icon: fIcon.trim() || '📘',
         rarity: fRarity,
         color: COLOR_BY_RARITY[fRarity],
+        image_url: fImageUrl.trim() || null,
       };
 
       if (editingId) {
@@ -163,6 +167,13 @@ export default function CollectionCardsModal({
         value={fSummary}
         onChange={(e) => setFSummary(e.target.value)}
         placeholder="Descripción breve del concepto..."
+        className="w-full px-3 py-2 rounded-lg magrana-input text-xs"
+      />
+      <input
+        type="url"
+        value={fImageUrl}
+        onChange={(e) => setFImageUrl(e.target.value)}
+        placeholder="URL de imagen personalizada (opcional; si la dejas vacía usa ilustración TCG automática)"
         className="w-full px-3 py-2 rounded-lg magrana-input text-xs"
       />
       <div className="flex justify-end gap-2">
