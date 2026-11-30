@@ -231,7 +231,8 @@ REGLAS ESTRICTAS:
   "rarity": "common" | "rare" | "epic" | "legendary",
   "icon": "un único emoji representativo",
   "color": "#6366f1"
-}`;
+}
+4. IMÁGENES DE LAS CARTAS: En esta primera respuesta entrégame SOLO el array JSON anterior. Después, cuando yo te diga "genera la 1" o "siguiente", usa directamente tu herramienta de generación de imágenes (NO escribas texto ni prompts) para dibujar la ilustración estilo carta TCG de cada carta en orden (formato horizontal 3:2, colores vibrantes, SIN texto ni marcos).`;
   }, [title, subject, cardCount, syllabusText]);
 
   const handleCopyPrompt = async () => {
