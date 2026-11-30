@@ -3,6 +3,7 @@ import { X, Plus, Trash2, Edit3, Check, Download } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import { type CardRarity, type EdukardCard, type EdukardCollection } from '../types/edukard';
 import CardVisual from './CardVisual';
+import CardImageInput from './CardImageInput';
 
 interface CollectionCardsModalProps {
   collection: EdukardCollection;
@@ -169,13 +170,7 @@ export default function CollectionCardsModal({
         placeholder="Descripción breve del concepto..."
         className="w-full px-3 py-2 rounded-lg magrana-input text-xs"
       />
-      <input
-        type="url"
-        value={fImageUrl}
-        onChange={(e) => setFImageUrl(e.target.value)}
-        placeholder="URL de imagen personalizada (opcional; si la dejas vacía usa ilustración TCG automática)"
-        className="w-full px-3 py-2 rounded-lg magrana-input text-xs"
-      />
+      <CardImageInput value={fImageUrl} onChange={setFImageUrl} />
       <div className="flex justify-end gap-2">
         <button
           type="button"

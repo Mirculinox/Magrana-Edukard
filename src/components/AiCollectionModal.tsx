@@ -3,6 +3,7 @@ import { Sparkles, Copy, Check, X, Upload } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 import { RARITY_META, type CardRarity } from '../types/edukard';
 import { HelpGuideButton } from './HelpGuideButton';
+import { sanitizeSvgToDataUrl } from '../utils/imageHelpers';
 
 interface AiCardDraft {
   title: string;
@@ -10,6 +11,7 @@ interface AiCardDraft {
   rarity: CardRarity;
   icon: string;
   color: string;
+  image_url: string | null;
   flash_question: string;
   flash_options: string[];
   flash_correct_index: number;
@@ -59,8 +61,10 @@ REGLAS ESTRICTAS:
   "summary": "Descripción clara y concisa del concepto para repasar en 1-2 frases (máx 160 caracteres)",
   "rarity": "common" | "rare" | "epic" | "legendary",
   "icon": "un único emoji representativo",
-  "color": "#6366f1"
-}`;
+  "color": "#6366f1",
+  "svg_art": "<svg viewBox='0 0 200 130' xmlns='http://www.w3.org/2000/svg'>...ilustración vectorial vistosa y colorida que represente visualmente este concepto...</svg>"
+}
+4. En "svg_art" dibuja una ilustración limpia y expresiva (usando comillas simples ' dentro del SVG para no romper el JSON, sin <script> ni enlaces externos).`;
   }, [title, subject, cardCount, syllabusText]);
 
   const handleCopyPrompt = async () => {
@@ -137,6 +141,11 @@ REGLAS ESTRICTAS:
           0,
           Math.min(opts.length - 1, Number(item.flash_correct_index ?? item.correct_index ?? 0) || 0)
         );
+        const rawImg = typeof item.image_url === 'string' ? item.image_url.trim() : '';
+        const svgImg = typeof item.svg_art === 'string' ? sanitizeSvgToDataUrl(item.svg_art) : null;
+        const resolvedImg =
+          svgImg ||
+          (rawImg.startsWith('https://') || rawImg.startsWith('data:image/') ? rawImg : null);
         return {
           title: String(item.title || item.titulo || item.name || `Concepto ${idx + 1}`)
             .trim()
@@ -147,6 +156,7 @@ REGLAS ESTRICTAS:
           rarity,
           icon: String(item.icon || item.icono || '📘').trim().slice(0, 4),
           color: String(item.color || '#6366f1').trim(),
+          image_url: resolvedImg,
           flash_question: item.flash_question || item.question || item.pregunta
             ? String(item.flash_question || item.question || item.pregunta).trim()
             : '',
@@ -251,6 +261,7 @@ REGLAS ESTRICTAS:
         rarity: c.rarity,
         icon: c.icon,
         color: c.color,
+        image_url: c.image_url,
         flash_question: c.flash_question || null,
         flash_options: c.flash_options,
         flash_correct_index: c.flash_correct_index,
@@ -261,7 +272,13 @@ REGLAS ESTRICTAS:
         is_active: true,
       }));
 
-      const { error: cardsErr } = await supabase.from('edukard_cards').insert(rows);
+      let { error: cardsErr } = await supabase.from('edukard_cards').insert(rows);
+      if (cardsErr && /image_url|column/i.test(cardsErr.message || '')) {
+        const retryCards = await supabase
+          .from('edukard_cards')
+          .insert(rows.map(({ image_url: _iu, ...rest }) => rest));
+        cardsErr = retryCards.error;
+      }
       if (cardsErr) throw cardsErr;
 
       onCreated();
@@ -468,9 +485,17 @@ REGLAS ESTRICTAS:
                 {parsedCards.map((c, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-xl magrana-well flex items-start gap-2"
+                    className="p-2.5 rounded-xl magrana-well flex items-start gap-2.5"
                   >
-                    <span className="text-lg">{c.icon}</span>
+                    {c.image_url ? (
+                      <img
+                        src={c.image_url}
+                        alt={c.title}
+                        className="w-14 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                      />
+                    ) : (
+                      <span className="text-lg shrink-0">{c.icon}</span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
