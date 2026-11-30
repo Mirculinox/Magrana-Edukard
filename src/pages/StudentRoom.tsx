@@ -654,14 +654,6 @@ export default function StudentRoom() {
                 </div>
               )}
 
-              <div className="flex flex-wrap justify-center gap-2 text-[11px] font-bold">
-                {(['common', 'rare', 'epic', 'legendary'] as const).map((r) => (
-                  <span key={r} className={`px-2.5 py-0.5 rounded-full ${RARITY_META[r].badge}`}>
-                    {RARITY_META[r].label}: {RARITY_META[r].prob}
-                  </span>
-                ))}
-              </div>
-
               {studyCards.length === 0 ? (
                 <div className="max-w-md mx-auto p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-semibold">
                   ⏳ Tu docente todavía no ha activado ninguna colección de temario en esta gamificación. En cuanto la active podrás abrir sobres.
@@ -680,6 +672,14 @@ export default function StudentRoom() {
                     : `Abrir Sobre · ${selectedPackLabel} (${room.pack_cost} 🪙)`}
                 </button>
               )}
+
+              <div className="flex flex-wrap justify-center gap-2 text-[10px] font-semibold opacity-80 pt-1">
+                {(['common', 'rare', 'epic', 'legendary'] as const).map((r) => (
+                  <span key={r} className={`px-2 py-0.5 rounded-full ${RARITY_META[r].badge}`}>
+                    {RARITY_META[r].label}: {RARITY_META[r].prob}
+                  </span>
+                ))}
+              </div>
             </div>
 
             {drawnCards && drawnCards.length > 0 && (
@@ -719,10 +719,20 @@ export default function StudentRoom() {
         {tab === 'hand' && (
           <section className="space-y-5">
             {ownedPrivilegeCards.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-white/15 bg-slate-900/40 p-10 text-center space-y-2">
+              <div className="rounded-3xl border border-dashed border-white/15 bg-slate-900/40 p-10 text-center space-y-3">
                 <div className="text-4xl">⭐</div>
                 <h3 className="text-base font-extrabold text-white">Aún no tienes cartas de privilegio</h3>
-                <p className="text-xs text-slate-400">Abre sobres para conseguir cartas de privilegio y cartas de temario para activarlas.</p>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  Abre sobres para conseguir cartas de privilegio y cartas de temario con las que activarlas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTab('packs')}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <PackageOpen className="w-4 h-4" />
+                  <span>Ir a la Tienda de Sobres →</span>
+                </button>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

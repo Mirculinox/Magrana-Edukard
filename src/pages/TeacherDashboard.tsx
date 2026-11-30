@@ -44,7 +44,8 @@ export default function TeacherDashboard() {
   const [editingTagsValue, setEditingTagsValue] = useState('');
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'rooms' | 'collections' | 'explore'>('rooms');
-  const [roomSubTab, setRoomSubTab] = useState<'collections' | 'privileges' | 'validations' | 'students' | 'share'>('collections');
+  const [roomSubTab, setRoomSubTab] = useState<'collections' | 'privileges' | 'students' | 'settings'>('collections');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Room details
   const [linkedCollectionIds, setLinkedCollectionIds] = useState<Set<string>>(new Set());
@@ -70,12 +71,17 @@ export default function TeacherDashboard() {
     readOnly: boolean;
   } | null>(null);
   const [showNewRoomForm, setShowNewRoomForm] = useState(false);
-  const [editingRoom, setEditingRoom] = useState(false);
   const [editRoomTitle, setEditRoomTitle] = useState('');
   const [editRoomSubject, setEditRoomSubject] = useState('');
   const [editRoomPackCost, setEditRoomPackCost] = useState(30);
   const [editRoomStartCoins, setEditRoomStartCoins] = useState(60);
   const [editRoomRequireFlash, setEditRoomRequireFlash] = useState(true);
+  const [draftRewards, setDraftRewards] = useState({
+    actimagen: 20,
+    examenes: 25,
+    colab: 20,
+    control_positive: 10,
+  });
   const [showPrivilegeCatalog, setShowPrivilegeCatalog] = useState(false);
   const [showNewPrivilegeForm, setShowNewPrivilegeForm] = useState(false);
   const [newPrivTitle, setNewPrivTitle] = useState('');
@@ -94,6 +100,10 @@ export default function TeacherDashboard() {
   const [editPrivScopeColId, setEditPrivScopeColId] = useState<string>('');
   const [editPrivEffectType, setEditPrivEffectType] = useState<CardEffectType>('manual');
   const [editPrivEffectCoins, setEditPrivEffectCoins] = useState<number>(0);
+  const [editPrivReqType, setEditPrivReqType] = useState<RequirementType>('none');
+  const [editPrivReqCount, setEditPrivReqCount] = useState<number>(1);
+  const [editPrivReqRarity, setEditPrivReqRarity] = useState<CardRarity>('rare');
+  const [editPrivReqCardId, setEditPrivReqCardId] = useState<string>('');
   const [newRoomTitle, setNewRoomTitle] = useState('');
   const [newRoomSubject, setNewRoomSubject] = useState('');
   const [newRoomPackCost, setNewRoomPackCost] = useState(30);
@@ -299,6 +309,47 @@ export default function TeacherDashboard() {
 
   const selectedRoom = rooms.find((r) => r.id === selectedRoomId) || null;
   const pendingValidationsCount = redemptions.filter((r) => r.status === 'pending').length;
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRoom) return;
+    setEditRoomTitle(selectedRoom.title);
+    setEditRoomSubject(selectedRoom.subject || '');
+    setEditRoomPackCost(selectedRoom.pack_cost);
+    setEditRoomStartCoins(selectedRoom.starting_coins);
+    setEditRoomRequireFlash(selectedRoom.require_flash_on_play);
+    setDraftRewards({
+      actimagen: selectedRoom.reward_rules?.actimagen ?? 20,
+      examenes: selectedRoom.reward_rules?.examenes ?? 25,
+      colab: selectedRoom.reward_rules?.colab ?? 20,
+      control_positive: selectedRoom.reward_rules?.control_positive ?? 10,
+    });
+  }, [selectedRoom]);
+
+  const formatPrivilegeRequirement = (card: EdukardCard): string => {
+    if (card.requirement_type === 'none') return 'Solo consume esta carta';
+    if (card.requirement_type === 'collection_count') {
+      return `Sacrifica ${card.requirement_count} ${card.requirement_count === 1 ? 'carta' : 'cartas'} de temario`;
+    }
+    if (card.requirement_type === 'rarity_count') {
+      const rLabel = RARITY_META[card.requirement_rarity || 'rare'].label.toLowerCase();
+      return `Sacrifica ${card.requirement_count} ${rLabel}${card.requirement_count > 1 ? 's' : ''}`;
+    }
+    if (card.requirement_type === 'specific_card_copies') {
+      const target = roomStudyCards.find((sc) => sc.id === card.requirement_card_id);
+      return `Sacrifica x${card.requirement_count} «${target?.title || 'carta concreta'}»`;
+    }
+    if (card.requirement_type === 'same_card_copies') {
+      return `Requiere x${card.requirement_count} copias de esta carta`;
+    }
+    return 'Solo consume esta carta';
+  };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1239,44 +1290,44 @@ export default function TeacherDashboard() {
           </section>
         ) : (
           /* ── TAB MIS GAMIFICACIONES ── */
-          <div className="max-w-6xl mx-auto space-y-6">
-            {/* Cabecera principal estilo Magrana */}
-            <div className="magrana-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto space-y-5">
+            {/* Cabecera principal compacta */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
                   Mis Gamificaciones
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-                  Diseña tus sistemas de cartas y recompensas, y vincula cada gamificación a una o varias clases desde Magrana Control.
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  Gestiona el temario, privilegios, canjes y clases vinculadas de cada gamificación.
                 </p>
               </div>
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <HelpGuideButton
                   title="Guía rápida · Magrana Edukard"
-                  subtitle="Cómo gamificar tus clases paso a paso."
+                  subtitle="Cómo poner en marcha tu gamificación en 3 pasos."
                   items={[
                     {
-                      label: '1. Crea una gamificación',
-                      description: 'Pulsa «Nueva Gamificación» y configura el coste del sobre y monedas de bienvenida.',
+                      label: '1. Crea o elige una gamificación',
+                      description: 'Usa las pestañas superiores para cambiar de gamificación o pulsa «+ Nueva» para crear una nueva.',
                     },
                     {
-                      label: '2. Vincula tus clases de Control',
-                      description: 'Activa aquí mismo (o desde Magrana Control → Mis Clases → «🃏 Gamificar») qué clases participan. Solo el creador y co-editores invitados pueden vincular clases.',
+                      label: '2. Activa temario y vincula clases',
+                      description: 'En «📚 Temario» activa las colecciones de cartas y en «⚙️ Ajustes» vincula tus clases de Magrana Control.',
                     },
                     {
-                      label: '3. Añade temario y privilegios',
-                      description: 'Activa colecciones de estudio (si hay varias asignaturas, el alumno elige qué sobre abrir) y configura privilegios globales o propios de tu asignatura.',
+                      label: '3. Personaliza privilegios y valida canjes',
+                      description: 'Edita cualquier privilegio para cambiar su efecto, asignatura o requisito. Los canjes y el control de alumnos viven juntos en «👥 Alumnos y Canjes».',
                     },
                     {
-                      label: '4. Co-edita con otros profes',
-                      description: 'Invita a compañeros en «🤝 Co-editar» usando su código MGR-XXXXXX; le llegará a su Bandeja Central de Magrana.',
+                      label: '4. Co-edita con compañeros',
+                      description: 'En «⚙️ Ajustes → Co-editores» invita a otro docente con su código MGR-XXXXXX; le llegará a su Bandeja Central.',
                     },
                   ]}
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewRoomForm((p) => !p)}
-                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nueva Gamificación</span>
@@ -1284,453 +1335,335 @@ export default function TeacherDashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Lista lateral de gamificaciones */}
-              <aside className="lg:col-span-4 space-y-3">
-                {showNewRoomForm && (
-                  <form
-                    onSubmit={handleCreateRoom}
-                    className="magrana-card rounded-2xl p-4 space-y-3 border-2 border-amber-500/50 animate-fade-in"
+            {/* Formulario compacto para crear nueva gamificación */}
+            {showNewRoomForm && (
+              <form
+                onSubmit={handleCreateRoom}
+                className="magrana-card rounded-2xl p-5 space-y-4 border-2 border-amber-500/40 animate-fade-in"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                    Crear nueva gamificación
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewRoomForm(false)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                        Crear nueva gamificación
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <HelpGuideButton
-                          title="Crear una Gamificación"
-                          subtitle="Qué configura cada campo."
-                          items={[
-                            {
-                              label: 'Nombre y asignatura',
-                              description: 'Identifica la gamificación (por ejemplo «1º Laboratorio · Curso 26-27»).',
-                            },
-                            {
-                              label: 'Coste del sobre',
-                              description: 'Cuántas monedas necesita el alumno para abrir un sobre de 3 cartas (por defecto 30).',
-                            },
-                            {
-                              label: 'Monedas iniciales',
-                              description: 'Saldo de bienvenida al entrar por primera vez (60 monedas = 2 sobres iniciales).',
-                            },
-                            {
-                              label: 'Código automático',
-                              description: 'Al crearla se genera un código que podrás pegar en «🃏 Gamificar» dentro de Magrana Control.',
-                            },
-                          ]}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowNewRoomForm(false)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                        >
-                          <X size={15} />
-                        </button>
-                      </div>
-                    </div>
-
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                      Nombre
+                    </label>
                     <input
                       type="text"
                       required
                       value={newRoomTitle}
                       onChange={(e) => setNewRoomTitle(e.target.value)}
-                      placeholder="Nombre (ej. 1º Laboratorio)"
-                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-medium"
+                      placeholder="Ej. 1º Laboratorio · Curso 26-27"
+                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
                     />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                      Curso / Etiqueta (opcional)
+                    </label>
                     <input
                       type="text"
                       value={newRoomSubject}
                       onChange={(e) => setNewRoomSubject(e.target.value)}
-                      placeholder="Asignatura (opcional)"
-                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-medium"
+                      placeholder="Ej. 4º ESO / Biología"
+                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block mb-1">
-                          Coste sobre (🪙)
-                        </label>
-                        <input
-                          type="number"
-                          min={5}
-                          value={newRoomPackCost}
-                          onChange={(e) => setNewRoomPackCost(Number(e.target.value))}
-                          className="w-full px-3 py-1.5 rounded-xl magrana-input text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block mb-1">
-                          Monedas iniciales
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={newRoomStartCoins}
-                          onChange={(e) => setNewRoomStartCoins(Number(e.target.value))}
-                          className="w-full px-3 py-1.5 rounded-xl magrana-input text-xs font-bold"
-                        />
-                      </div>
-                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                      Coste sobre (🪙)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      value={newRoomPackCost}
+                      onChange={(e) => setNewRoomPackCost(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                    />
+                  </div>
+                  <div className="sm:col-span-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                      Inicial
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={newRoomStartCoins}
+                      onChange={(e) => setNewRoomStartCoins(Number(e.target.value))}
+                      className="w-full px-2 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                      title="Monedas de bienvenida"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
                     <button
                       type="submit"
                       className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
                     >
-                      Crear Gamificación
+                      Crear
                     </button>
-                  </form>
-                )}
-
-                {rooms.length === 0 ? (
-                  <div className="magrana-card rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Crea tu primera gamificación para obtener un código y vincularlo a tus clases en Magrana Control.
                   </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {rooms.map((r) => {
-                      const isSelected = selectedRoomId === r.id;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setSelectedRoomId(r.id)}
-                          className={`w-full text-left p-4 rounded-2xl transition cursor-pointer ${
+                </div>
+              </form>
+            )}
+
+            {/* Selector horizontal de gamificaciones (sin doble sidebar) */}
+            {rooms.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {rooms.map((r) => {
+                  const isSelected = selectedRoomId === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedRoomId(r.id)}
+                      className={`px-4 py-2.5 rounded-xl text-left transition cursor-pointer shrink-0 flex items-center gap-2 border ${
+                        isSelected
+                          ? 'bg-[#1E293B] text-white border-[#1E293B] dark:bg-amber-500 dark:text-slate-950 dark:border-amber-500 shadow-sm'
+                          : 'bg-white/90 dark:bg-[#1B273B] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <span className="font-extrabold text-xs sm:text-sm truncate max-w-[200px]">
+                        {r.title}
+                      </span>
+                      {sharedRoomIds.has(r.id) && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
                             isSelected
-                              ? 'magrana-card ring-2 ring-amber-500'
-                              : 'bg-white/85 dark:bg-[#1F2D42]/80 border border-slate-200 dark:border-slate-700 hover:border-amber-500/50'
+                              ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                              : 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-black text-sm text-slate-900 dark:text-white truncate">
-                              {r.title}
-                            </span>
-                            {sharedRoomIds.has(r.id) && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
-                                Co-editada
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                            {r.subject || 'General'} · Sobre: {r.pack_cost} 🪙
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </aside>
-
-              {/* Detalle de la gamificación seleccionada */}
-              <section className="lg:col-span-8 space-y-4">
-                {!selectedRoom ? (
-                  <div className="magrana-card rounded-2xl p-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                    Selecciona o crea una gamificación para configurar sus colecciones, cartas de privilegio, alumnos y co-editores.
-                  </div>
-                ) : (
-                  <>
-                    {/* Cabecera de la gamificación */}
-                    <div className="magrana-card rounded-2xl p-5 space-y-4">
-                      {editingRoom ? (
-                        <form
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            await handleUpdateRoom(selectedRoom.id, {
-                              title: editRoomTitle.trim() || selectedRoom.title,
-                              subject: editRoomSubject.trim(),
-                              pack_cost: Math.max(5, editRoomPackCost),
-                              starting_coins: Math.max(0, editRoomStartCoins),
-                              require_flash_on_play: editRoomRequireFlash,
-                            });
-                            setEditingRoom(false);
-                          }}
-                          className="space-y-3"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                              Editar ajustes de la gamificación
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setEditingRoom(false)}
-                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                            >
-                              <X size={16} />
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            <input
-                              type="text"
-                              required
-                              value={editRoomTitle}
-                              onChange={(e) => setEditRoomTitle(e.target.value)}
-                              placeholder="Nombre de la gamificación"
-                              className="px-3 py-2 rounded-xl magrana-input text-xs font-bold"
-                            />
-                            <input
-                              type="text"
-                              value={editRoomSubject}
-                              onChange={(e) => setEditRoomSubject(e.target.value)}
-                              placeholder="Etiqueta / curso (ej. 4º ESO)"
-                              className="px-3 py-2 rounded-xl magrana-input text-xs"
-                            />
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
-                            <label className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                              <span>Coste sobre (🪙):</span>
-                              <input
-                                type="number"
-                                min={5}
-                                value={editRoomPackCost}
-                                onChange={(e) => setEditRoomPackCost(Number(e.target.value) || 30)}
-                                className="w-20 px-2.5 py-1.5 rounded-lg magrana-input text-center font-bold"
-                              />
-                            </label>
-                            <label className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                              <span>Monedas iniciales:</span>
-                              <input
-                                type="number"
-                                min={0}
-                                value={editRoomStartCoins}
-                                onChange={(e) => setEditRoomStartCoins(Number(e.target.value) || 0)}
-                                className="w-20 px-2.5 py-1.5 rounded-lg magrana-input text-center font-bold"
-                              />
-                            </label>
-                            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={editRoomRequireFlash}
-                                onChange={(e) => setEditRoomRequireFlash(e.target.checked)}
-                                className="w-4 h-4 accent-amber-600"
-                              />
-                              <span>Exigir Pregunta Flash</span>
-                            </label>
-                          </div>
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingRoom(false)}
-                              className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="submit"
-                              className="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
-                            >
-                              Guardar cambios
-                            </button>
-                          </div>
-                        </form>
-                      ) : (
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-xl font-black text-slate-900 dark:text-white">
-                                {selectedRoom.title}
-                              </h3>
-                              {(roomLinkedClassIds.size > 0 || selectedRoom.magrana_class_id) && (
-                                <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                                  🔗 {Math.max(roomLinkedClassIds.size, selectedRoom.magrana_class_id ? 1 : 0)}{' '}
-                                  {Math.max(roomLinkedClassIds.size, selectedRoom.magrana_class_id ? 1 : 0) === 1
-                                    ? 'clase vinculada'
-                                    : 'clases vinculadas'}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                              Sobre: {selectedRoom.pack_cost} monedas ({selectedRoom.cards_per_pack} cartas · Común 60% · Rara 25% · Épica 11% · Legendaria 4%)
-                              {selectedRoom.require_flash_on_play ? ' · ⚡ Flash activa' : ' · Sin Pregunta Flash'}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditRoomTitle(selectedRoom.title);
-                                setEditRoomSubject(selectedRoom.subject || '');
-                                setEditRoomPackCost(selectedRoom.pack_cost);
-                                setEditRoomStartCoins(selectedRoom.starting_coins);
-                                setEditRoomRequireFlash(selectedRoom.require_flash_on_play);
-                                setEditingRoom(true);
-                              }}
-                              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border border-slate-200 dark:border-slate-600"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Ajustes</span>
-                            </button>
-                            <Link
-                              to={`/play/${selectedRoom.code}`}
-                              target="_blank"
-                              className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
-                            >
-                              <span>Vista Alumno</span>
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </Link>
-                            {selectedRoom.teacher_id === user?.id && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRoom(selectedRoom)}
-                                title="Eliminar gamificación (solo creador)"
-                                className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                          Co-editada
+                        </span>
                       )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-                      {/* Reglas de monedas automáticas */}
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-700/80 space-y-3 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            title="Para Actimagen y Exámenes se entrega en proporción a la nota (ej. con 20 monedas y un 5/10, recibe 10 monedas)."
-                            className="font-bold text-slate-700 dark:text-slate-300"
-                          >
-                            🪙 Monedas auto (máx. con 10 · proporcional a la nota):
+            {/* Contenido principal a ancho completo */}
+            {!selectedRoom ? (
+              <div className="magrana-card rounded-2xl p-12 text-center space-y-3">
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                  Aún no tienes ninguna gamificación seleccionada.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Crea tu primera gamificación para activar colecciones de estudio, privilegios y conectarla con tus clases de Magrana Control.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowNewRoomForm(true)}
+                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Crear mi primera gamificación</span>
+                </button>
+              </div>
+            ) : (() => {
+              const linkedClassesCount = Math.max(
+                roomLinkedClassIds.size,
+                selectedRoom.magrana_class_id ? 1 : 0
+              );
+              const activePrivCount = roomPrivilegeCards.filter((c) => c.is_active).length;
+              const needsSetup = linkedCollectionIds.size === 0 || linkedClassesCount === 0;
+
+              return (
+                <div className="space-y-4">
+                  {/* Cabecera compacta de 1 línea de la gamificación activa */}
+                  <div className="magrana-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white truncate">
+                          {selectedRoom.title}
+                        </h3>
+                        {selectedRoom.subject && (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {selectedRoom.subject}
                           </span>
-                          {(
-                            [
-                              ['actimagen', 'Actimagen'],
-                              ['examenes', 'Exámenes'],
-                              ['colab', 'Colab'],
-                              ['control_positive', 'Positivo'],
-                            ] as const
-                          ).map(([key, label]) => (
-                            <label
-                              key={key}
-                              className="inline-flex items-center gap-1 magrana-well px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                            >
-                              <span>{label}:</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={200}
-                                value={selectedRoom.reward_rules?.[key] ?? 0}
-                                onChange={(e) =>
-                                  handleUpdateRoom(selectedRoom.id, {
-                                    reward_rules: {
-                                      ...selectedRoom.reward_rules,
-                                      [key]: Math.max(0, Number(e.target.value) || 0),
-                                    },
-                                  })
-                                }
-                                className="w-10 bg-transparent text-amber-700 dark:text-amber-300 font-extrabold text-center focus:outline-none"
-                              />
-                              <span>🪙</span>
-                            </label>
-                          ))}
-                        </div>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Sobre: <strong>{selectedRoom.pack_cost} 🪙</strong> ({selectedRoom.cards_per_pack} cartas) ·{' '}
+                        {linkedClassesCount} {linkedClassesCount === 1 ? 'clase vinculada' : 'clases vinculadas'} ·{' '}
+                        {linkedCollectionIds.size} {linkedCollectionIds.size === 1 ? 'colección' : 'colecciones'}
+                        {selectedRoom.require_flash_on_play ? ' · ⚡ Flash activa' : ''}
+                      </p>
+                    </div>
 
-                        {/* Clases de Magrana Control vinculadas (N:1 seguro solo para dueño/co-editores) */}
-                        {controlClasses.length > 0 && (
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                              <Link2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Tus clases de Magrana Control vinculadas a esta gamificación:</span>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {controlClasses.map((cls) => {
-                                const linked = roomLinkedClassIds.has(cls.id) || selectedRoom.magrana_class_id === cls.id;
-                                return (
-                                  <button
-                                    key={cls.id}
-                                    type="button"
-                                    onClick={() => handleToggleClassLink(cls.id)}
-                                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
-                                      linked
-                                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
-                                        : 'magrana-well text-slate-600 dark:text-slate-300 hover:border-amber-500/50'
-                                    }`}
-                                  >
-                                    <span>{linked ? '✓' : '+'}</span>
-                                    <span>
-                                      {cls.name}
-                                      {cls.subject ? ` (${cls.subject})` : ''}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Link
+                        to={`/play/${selectedRoom.code}`}
+                        target="_blank"
+                        className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
+                      >
+                        <span>Vista Alumno</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Checklist guiado de puesta en marcha (se oculta automáticamente cuando está lista) */}
+                  {needsSetup && (
+                    <div className="rounded-2xl p-4 bg-amber-50/90 dark:bg-amber-950/25 border border-amber-300/60 dark:border-amber-700/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                          Puesta en marcha rápida
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-200">
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                            ✓ 1. Gamificación creada
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              linkedCollectionIds.size > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {linkedCollectionIds.size > 0 ? '✓' : '○'} 2. Activar temario
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              linkedClassesCount > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {linkedClassesCount > 0 ? '✓' : '○'} 3. Vincular clase de Control
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {linkedCollectionIds.size === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setRoomSubTab('collections')}
+                            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            Activar temario →
+                          </button>
+                        )}
+                        {linkedClassesCount === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setRoomSubTab('settings')}
+                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-400/60 text-amber-900 dark:text-amber-300 text-xs font-extrabold cursor-pointer"
+                          >
+                            Vincular clases →
+                          </button>
                         )}
                       </div>
                     </div>
+                  )}
 
-                    {/* Sub-pestañas de la gamificación */}
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { id: 'collections', label: `📚 Temario en sobres (${linkedCollectionIds.size})` },
-                        { id: 'privileges', label: `⭐ Privilegios (${roomPrivilegeCards.filter((c) => c.is_active).length})` },
-                        { id: 'validations', label: `✅ Validaciones (${pendingValidationsCount})` },
-                        { id: 'students', label: `👥 Alumnos (${wallets.length})` },
-                        { id: 'share', label: `🤝 Co-editar (${collaborators.filter((c) => c.status === 'accepted').length})` },
-                      ].map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setRoomSubTab(tab.id as any)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border ${
-                            roomSubTab === tab.id
-                              ? 'bg-[#1E293B] text-white border-[#1E293B] dark:bg-amber-500 dark:text-slate-950 dark:border-amber-500 shadow-sm'
-                              : 'bg-white dark:bg-[#1F2D42] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-500/50'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* SUBTAB 1: Colecciones activas (propias + de co-editores) */}
-                    {roomSubTab === 'collections' && (
-                      <div className="magrana-card rounded-2xl p-5 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            Activa las colecciones de temario disponibles en sobres. Si hay varias colecciones activas (ej. Biología y Matemáticas), el alumno podrá elegir qué sobre abrir o abrir un Sobre Mixto.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setShowAiModal(true)}
-                            className="text-xs font-extrabold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer shrink-0"
+                  {/* 4 Sub-pestañas limpias */}
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'collections', label: `📚 Temario`, count: linkedCollectionIds.size, alert: false },
+                      { id: 'privileges', label: `⭐ Privilegios`, count: activePrivCount, alert: false },
+                      {
+                        id: 'students',
+                        label: `👥 Alumnos y Canjes`,
+                        count: wallets.length,
+                        alert: pendingValidationsCount > 0,
+                        alertCount: pendingValidationsCount,
+                      },
+                      { id: 'settings', label: `⚙️ Ajustes`, count: null, alert: false },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setRoomSubTab(tab.id as any)}
+                        className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer border inline-flex items-center gap-2 ${
+                          roomSubTab === tab.id
+                            ? 'bg-[#1E293B] text-white border-[#1E293B] dark:bg-amber-500 dark:text-slate-950 dark:border-amber-500 shadow-sm'
+                            : 'bg-white dark:bg-[#1B273B] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-500/50'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        {tab.count !== null && (
+                          <span
+                            className={`text-[11px] font-black px-1.5 py-0.5 rounded-md ${
+                              roomSubTab === tab.id
+                                ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
                           >
-                            + Crear colección con IA
-                          </button>
-                        </div>
+                            {tab.count}
+                          </span>
+                        )}
+                        {tab.alert && (
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-500 text-white">
+                            {tab.alertCount} pend.
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
 
-                        {/* Colecciones de otros co-editores activas en esta gamificación */}
-                        {roomActiveCollections.filter((c) => c.teacher_id !== user?.id).length > 0 && (
-                          <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-slate-700/80">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-fuchsia-700 dark:text-fuchsia-300">
-                              Colecciones activas de otros co-editores en esta gamificación
-                            </span>
+                  {/* SUBTAB 1: Temario (Colecciones activas propias + de co-editores) */}
+                  {roomSubTab === 'collections' && (
+                    <div className="magrana-card rounded-2xl p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          Activa las colecciones de temario disponibles en sobres. Con varias asignaturas activas, el alumno podrá elegir qué sobre abrir.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setShowAiModal(true)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          + Crear colección con IA
+                        </button>
+                      </div>
+
+                      {/* Colecciones de otros co-editores activas en esta gamificación */}
+                      {roomActiveCollections.filter((c) => c.teacher_id !== user?.id).length > 0 && (
+                        <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-slate-700/80">
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-fuchsia-700 dark:text-fuchsia-300">
+                            Colecciones activas de co-editores
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {roomActiveCollections
                               .filter((c) => c.teacher_id !== user?.id)
                               .map((col) => (
                                 <div
                                   key={col.id}
-                                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/35"
+                                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/30"
                                 >
-                                  <div>
-                                    <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                                       {col.title}
                                     </div>
-                                    <div className="text-xs text-slate-600 dark:text-slate-300">
-                                      {col.subject || 'Temario'} · Por {col.author_name || 'Co-editor'}
+                                    <div className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                                      {col.subject || 'Temario'} · {col.author_name || 'Co-editor'}
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-1.5 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => setInspectingCollection({ col, readOnly: true })}
-                                      className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                                     >
                                       <Eye className="w-3.5 h-3.5" />
-                                      <span>Ver cartas</span>
+                                      <span>Ver</span>
                                     </button>
                                     {selectedRoom.teacher_id === user?.id && (
                                       <button
                                         type="button"
                                         onClick={() => handleToggleCollectionInRoom(col.id)}
-                                        className="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
                                       >
                                         Quitar
                                       </button>
@@ -1739,23 +1672,34 @@ export default function TeacherDashboard() {
                                 </div>
                               ))}
                           </div>
-                        )}
+                        </div>
+                      )}
 
-                        {collections.length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
-                            Crea primero una colección con IA para que tus alumnos puedan conseguir cartas de tu asignatura.
+                      {collections.length === 0 ? (
+                        <div className="text-center py-8 space-y-2">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Todavía no tienes colecciones de temario. Crea una con IA en segundos.
                           </p>
-                        ) : (
-                          <div className="space-y-2">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                              Tus colecciones disponibles
-                            </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowAiModal(true)}
+                            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            Crear colección con IA
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Tus colecciones disponibles
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {collections.map((col) => {
                               const active = linkedCollectionIds.has(col.id);
                               return (
                                 <div
                                   key={col.id}
-                                  className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border transition ${
+                                  className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border transition ${
                                     active
                                       ? 'bg-emerald-500/10 border-emerald-500/40'
                                       : 'magrana-well hover:border-amber-500/40'
@@ -1772,380 +1716,437 @@ export default function TeacherDashboard() {
                                       <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                                         {col.title}
                                       </div>
-                                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                                         {col.subject || 'General'} · {collectionCardCounts[col.id] || 0} cartas
                                       </div>
                                     </div>
                                   </label>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => setInspectingCollection({ col, readOnly: false })}
-                                      className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Eye className="w-3.5 h-3.5" />
-                                      <span>Cartas</span>
-                                    </button>
-                                    <span
-                                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                        active
-                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                          : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                                      }`}
-                                    >
-                                      {active ? 'Activa en sobres' : 'Inactiva'}
-                                    </span>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectingCollection({ col, readOnly: false })}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>Cartas</span>
+                                  </button>
                                 </div>
                               );
                             })}
                           </div>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-                    {/* SUBTAB 2: Cartas de Privilegio y requisitos */}
-                    {roomSubTab === 'privileges' && (
-                      <div className="magrana-card rounded-2xl p-5 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            Al jugarse, cada carta <strong>se destruye junto con las copias exigidas</strong> para evitar abusos.
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2">
+                  {/* SUBTAB 2: Cartas de Privilegio (tarjetas limpias; requisitos dentro de Editar) */}
+                  {roomSubTab === 'privileges' && (
+                    <div className="magrana-card rounded-2xl p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          Al jugarse, cada privilegio <strong>se consume junto con las cartas exigidas</strong>. Pulsa <strong>Editar</strong> en cualquier carta para cambiar su requisito, ámbito o monedas.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPrivilegeCatalog((p) => !p);
+                              setShowNewPrivilegeForm(false);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-extrabold cursor-pointer"
+                          >
+                            📚 Galería de efectos
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowNewPrivilegeForm((p) => !p);
+                              setShowPrivilegeCatalog(false);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Nueva carta</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Galería rápida de efectos predeterminados */}
+                      {showPrivilegeCatalog && (
+                        <div className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                              Galería de efectos predeterminados (añadir en 1 clic)
+                            </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                setShowPrivilegeCatalog((p) => !p);
-                                setShowNewPrivilegeForm(false);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-extrabold cursor-pointer"
+                              onClick={() => setShowPrivilegeCatalog(false)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                             >
-                              📚 Galería de efectos
+                              <X size={15} />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowNewPrivilegeForm((p) => !p);
-                                setShowPrivilegeCatalog(false);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Nueva carta</span>
-                            </button>
-                            <HelpGuideButton
-                              title="Cartas de Privilegio"
-                              subtitle="Elige de la galería, edita los efectos o crea los tuyos."
-                              items={[
-                                {
-                                  label: 'Destrucción justa',
-                                  description: 'Al jugar un privilegio, se destruye la carta y las copias sacrificadas, pero el concepto sigue desbloqueado en el álbum para repasar.',
-                                },
-                                {
-                                  label: 'Galería y personalización',
-                                  description: 'Puedes añadir efectos predeterminados (monedas extra, bonus +0,25 en examen, prórroga...) o inventar tus propias cartas.',
-                                },
-                              ]}
-                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                            {PRIVILEGE_TEMPLATE_CATALOG.map((tpl, idx) => {
+                              const alreadyAdded = roomPrivilegeCards.some(
+                                (c) => c.title.toLowerCase() === tpl.title.toLowerCase()
+                              );
+                              return (
+                                <div
+                                  key={idx}
+                                  className="p-3 rounded-xl bg-white dark:bg-[#1F2D42] border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-2"
+                                >
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span className="text-xl shrink-0">{tpl.icon}</span>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-xs font-black text-slate-900 dark:text-white">
+                                          {tpl.title}
+                                        </span>
+                                        <span
+                                          className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[tpl.rarity].badge}`}
+                                        >
+                                          {RARITY_META[tpl.rarity].label}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        {tpl.summary}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={alreadyAdded}
+                                    onClick={() => handleAddPrivilegeFromTemplate(tpl)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                                  >
+                                    {alreadyAdded ? 'Añadida' : '+ Añadir'}
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
+                      )}
 
-                        {/* Galería rápida de efectos predeterminados */}
-                        {showPrivilegeCatalog && (
-                          <div className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                                Galería de efectos predeterminados (añadir en 1 clic)
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setShowPrivilegeCatalog(false)}
-                                className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                              >
-                                <X size={15} />
-                              </button>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
-                              {PRIVILEGE_TEMPLATE_CATALOG.map((tpl, idx) => {
-                                const alreadyAdded = roomPrivilegeCards.some(
-                                  (c) => c.title.toLowerCase() === tpl.title.toLowerCase()
-                                );
-                                return (
-                                  <div
-                                    key={idx}
-                                    className="p-3 rounded-xl bg-white dark:bg-[#1F2D42] border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-2"
-                                  >
-                                    <div className="flex items-start gap-2 min-w-0">
-                                      <span className="text-xl shrink-0">{tpl.icon}</span>
-                                      <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="text-xs font-black text-slate-900 dark:text-white">
-                                            {tpl.title}
-                                          </span>
-                                          <span
-                                            className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[tpl.rarity].badge}`}
-                                          >
-                                            {RARITY_META[tpl.rarity].label}
-                                          </span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                          {tpl.summary}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      disabled={alreadyAdded}
-                                      onClick={() => handleAddPrivilegeFromTemplate(tpl)}
-                                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
-                                    >
-                                      {alreadyAdded ? 'Añadida' : '+ Añadir'}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                      {/* Formulario para crear una carta de privilegio personalizada */}
+                      {showNewPrivilegeForm && (
+                        <form
+                          onSubmit={handleCreateCustomPrivilege}
+                          className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                              Crear carta de privilegio personalizada
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPrivilegeForm(false)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                            >
+                              <X size={15} />
+                            </button>
                           </div>
-                        )}
-
-                        {/* Formulario para crear una carta de privilegio personalizada */}
-                        {showNewPrivilegeForm && (
-                          <form
-                            onSubmit={handleCreateCustomPrivilege}
-                            className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                                Crear carta de privilegio personalizada
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setShowNewPrivilegeForm(false)}
-                                className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                              >
-                                <X size={15} />
-                              </button>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                              <input
-                                type="text"
-                                maxLength={4}
-                                value={newPrivIcon}
-                                onChange={(e) => setNewPrivIcon(e.target.value)}
-                                placeholder="⭐"
-                                className="sm:col-span-2 px-3 py-2 rounded-xl magrana-input text-center text-base"
-                                title="Emoji de la carta"
-                              />
-                              <input
-                                type="text"
-                                required
-                                value={newPrivTitle}
-                                onChange={(e) => setNewPrivTitle(e.target.value)}
-                                placeholder="Título (ej. Bonus de Examen +0,25)"
-                                className="sm:col-span-6 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
-                              />
-                              <select
-                                value={newPrivRarity}
-                                onChange={(e) => setNewPrivRarity(e.target.value as CardRarity)}
-                                className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
-                              >
-                                <option value="common">Común</option>
-                                <option value="rare">Rara</option>
-                                <option value="epic">Épica</option>
-                                <option value="legendary">Legendaria</option>
-                              </select>
-                            </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <input
+                              type="text"
+                              maxLength={4}
+                              value={newPrivIcon}
+                              onChange={(e) => setNewPrivIcon(e.target.value)}
+                              placeholder="⭐"
+                              className="sm:col-span-2 px-3 py-2 rounded-xl magrana-input text-center text-base"
+                              title="Emoji de la carta"
+                            />
                             <input
                               type="text"
                               required
-                              value={newPrivSummary}
-                              onChange={(e) => setNewPrivSummary(e.target.value)}
-                              placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen o recibe 25 monedas extra)"
-                              className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                              value={newPrivTitle}
+                              onChange={(e) => setNewPrivTitle(e.target.value)}
+                              placeholder="Título (ej. Bonus de Examen +0,25)"
+                              className="sm:col-span-6 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
                             />
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                                <span className="block">Ámbito / Asignatura:</span>
+                            <select
+                              value={newPrivRarity}
+                              onChange={(e) => setNewPrivRarity(e.target.value as CardRarity)}
+                              className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
+                            >
+                              <option value="common">Común</option>
+                              <option value="rare">Rara</option>
+                              <option value="epic">Épica</option>
+                              <option value="legendary">Legendaria</option>
+                            </select>
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={newPrivSummary}
+                            onChange={(e) => setNewPrivSummary(e.target.value)}
+                            placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen o recibe 25 monedas extra)"
+                            className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                          />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                              <span className="block">Ámbito / Asignatura:</span>
+                              <select
+                                value={newPrivScopeColId}
+                                onChange={(e) => setNewPrivScopeColId(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                              >
+                                <option value="">🌍 Global (toda la gamificación)</option>
+                                {roomActiveCollections.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    📚 Solo {c.subject || c.title} ({c.title})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                              <span className="block">Tipo de efecto:</span>
+                              <div className="flex items-center gap-2">
                                 <select
-                                  value={newPrivScopeColId}
-                                  onChange={(e) => setNewPrivScopeColId(e.target.value)}
-                                  className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                  value={newPrivEffectType}
+                                  onChange={(e) => setNewPrivEffectType(e.target.value as CardEffectType)}
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                                 >
-                                  <option value="">🌍 Global (toda la gamificación)</option>
-                                  {roomActiveCollections.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      📚 Solo {c.subject || c.title} ({c.title})
-                                    </option>
-                                  ))}
+                                  <option value="manual">🎓 Privilegio en aula (validación docente)</option>
+                                  <option value="coins">🪙 Monedas automáticas al instante</option>
                                 </select>
-                              </label>
-                              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                                <span className="block">Tipo de efecto:</span>
-                                <div className="flex items-center gap-2">
-                                  <select
-                                    value={newPrivEffectType}
-                                    onChange={(e) => setNewPrivEffectType(e.target.value as CardEffectType)}
-                                    className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                  >
-                                    <option value="manual">🎓 Privilegio en aula (validación docente)</option>
-                                    <option value="coins">🪙 Monedas automáticas al instante</option>
-                                  </select>
-                                  {newPrivEffectType === 'coins' && (
-                                    <input
-                                      type="number"
-                                      min={5}
-                                      max={500}
-                                      value={newPrivEffectCoins}
-                                      onChange={(e) => setNewPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
-                                      className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
-                                      title="Monedas otorgadas"
-                                    />
-                                  )}
-                                </div>
-                              </label>
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                <span>Cartas de temario a sacrificar:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={20}
-                                  value={newPrivReqCount}
-                                  onChange={(e) => setNewPrivReqCount(Math.max(0, Number(e.target.value) || 0))}
-                                  className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
-                                />
-                              </label>
-                              <button
-                                type="submit"
-                                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
-                              >
-                                Guardar carta
-                              </button>
-                            </div>
-                          </form>
-                        )}
+                                {newPrivEffectType === 'coins' && (
+                                  <input
+                                    type="number"
+                                    min={5}
+                                    max={500}
+                                    value={newPrivEffectCoins}
+                                    onChange={(e) => setNewPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
+                                    className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
+                                    title="Monedas otorgadas"
+                                  />
+                                )}
+                              </div>
+                            </label>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                              <span>Cartas de temario a sacrificar:</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={20}
+                                value={newPrivReqCount}
+                                onChange={(e) => setNewPrivReqCount(Math.max(0, Number(e.target.value) || 0))}
+                                className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
+                              />
+                            </label>
+                            <button
+                              type="submit"
+                              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                            >
+                              Guardar carta
+                            </button>
+                          </div>
+                        </form>
+                      )}
 
-                        <div className="space-y-3">
-                          {roomPrivilegeCards.map((card) => {
-                            const isEditing = editingPrivId === card.id;
-                            const canEditCard =
-                              card.teacher_id === user?.id || selectedRoom.teacher_id === user?.id;
-                            const isCoinsCard = card.effect_type === 'coins' && (card.effect_coins || 0) > 0;
-                            return (
-                              <div
-                                key={card.id}
-                                className={`p-4 rounded-xl border space-y-3 ${
-                                  card.is_active ? 'magrana-well' : 'magrana-well opacity-60'
-                                }`}
-                              >
-                                {isEditing ? (
-                                  <div className="space-y-2.5">
-                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                      <input
-                                        type="text"
-                                        maxLength={4}
-                                        value={editPrivIcon}
-                                        onChange={(e) => setEditPrivIcon(e.target.value)}
-                                        className="sm:col-span-2 px-2.5 py-1.5 rounded-lg magrana-input text-center text-base"
-                                      />
-                                      <input
-                                        type="text"
-                                        value={editPrivTitle}
-                                        onChange={(e) => setEditPrivTitle(e.target.value)}
-                                        className="sm:col-span-6 px-3 py-1.5 rounded-lg magrana-input text-xs font-bold"
-                                      />
+                      {/* Grid limpio de cartas de privilegio */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        {roomPrivilegeCards.map((card) => {
+                          const isEditing = editingPrivId === card.id;
+                          const canEditCard =
+                            card.teacher_id === user?.id || selectedRoom.teacher_id === user?.id;
+                          const isCoinsCard = card.effect_type === 'coins' && (card.effect_coins || 0) > 0;
+                          return (
+                            <div
+                              key={card.id}
+                              className={`p-4 rounded-xl border transition ${
+                                isEditing
+                                  ? 'lg:col-span-2 bg-amber-50/60 dark:bg-slate-800/80 border-amber-500/50 space-y-3'
+                                  : card.is_active
+                                  ? 'magrana-well space-y-2.5'
+                                  : 'magrana-well opacity-60 space-y-2.5'
+                              }`}
+                            >
+                              {isEditing ? (
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                      Editando privilegio
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingPrivId(null)}
+                                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                                    >
+                                      <X size={15} />
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                    <input
+                                      type="text"
+                                      maxLength={4}
+                                      value={editPrivIcon}
+                                      onChange={(e) => setEditPrivIcon(e.target.value)}
+                                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg magrana-input text-center text-base"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={editPrivTitle}
+                                      onChange={(e) => setEditPrivTitle(e.target.value)}
+                                      className="sm:col-span-6 px-3 py-1.5 rounded-lg magrana-input text-xs font-bold"
+                                    />
+                                    <select
+                                      value={editPrivRarity}
+                                      onChange={(e) => setEditPrivRarity(e.target.value as CardRarity)}
+                                      className="sm:col-span-4 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                    >
+                                      <option value="common">Común</option>
+                                      <option value="rare">Rara</option>
+                                      <option value="epic">Épica</option>
+                                      <option value="legendary">Legendaria</option>
+                                    </select>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={editPrivSummary}
+                                    onChange={(e) => setEditPrivSummary(e.target.value)}
+                                    className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
+                                  />
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <select
+                                      value={editPrivScopeColId}
+                                      onChange={(e) => setEditPrivScopeColId(e.target.value)}
+                                      className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                    >
+                                      <option value="">🌍 Ámbito Global</option>
+                                      {roomActiveCollections.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          📚 Solo {c.subject || c.title} ({c.title})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <div className="flex items-center gap-2">
                                       <select
-                                        value={editPrivRarity}
-                                        onChange={(e) => setEditPrivRarity(e.target.value as CardRarity)}
-                                        className="sm:col-span-4 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                        value={editPrivEffectType}
+                                        onChange={(e) => setEditPrivEffectType(e.target.value as CardEffectType)}
+                                        className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                      >
+                                        <option value="manual">🎓 Privilegio manual</option>
+                                        <option value="coins">🪙 Monedas automáticas</option>
+                                      </select>
+                                      {editPrivEffectType === 'coins' && (
+                                        <input
+                                          type="number"
+                                          min={5}
+                                          max={500}
+                                          value={editPrivEffectCoins}
+                                          onChange={(e) => setEditPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
+                                          className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Requisito al jugar (ahora vive solo dentro de Editar) */}
+                                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/70 text-xs">
+                                    <span className="text-slate-600 dark:text-slate-300 font-bold">
+                                      Requisito al jugar:
+                                    </span>
+                                    <select
+                                      value={editPrivReqType}
+                                      onChange={(e) => setEditPrivReqType(e.target.value as RequirementType)}
+                                      className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-medium"
+                                    >
+                                      <option value="none">Ninguno (solo destruir esta)</option>
+                                      <option value="collection_count">Sacrificar X cartas de temario</option>
+                                      <option value="rarity_count">Sacrificar X cartas de una rareza</option>
+                                      <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
+                                      <option value="same_card_copies">Tener X copias de esta misma carta</option>
+                                    </select>
+                                    {editPrivReqType !== 'none' && (
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={20}
+                                        value={editPrivReqCount}
+                                        onChange={(e) => setEditPrivReqCount(Math.max(1, Number(e.target.value) || 1))}
+                                        className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center font-bold"
+                                      />
+                                    )}
+                                    {editPrivReqType === 'rarity_count' && (
+                                      <select
+                                        value={editPrivReqRarity}
+                                        onChange={(e) => setEditPrivReqRarity(e.target.value as CardRarity)}
+                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                                       >
                                         <option value="common">Común</option>
                                         <option value="rare">Rara</option>
                                         <option value="epic">Épica</option>
                                         <option value="legendary">Legendaria</option>
                                       </select>
-                                    </div>
-                                    <input
-                                      type="text"
-                                      value={editPrivSummary}
-                                      onChange={(e) => setEditPrivSummary(e.target.value)}
-                                      className="w-full px-3 py-1.5 rounded-lg magrana-input text-xs"
-                                    />
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    )}
+                                    {editPrivReqType === 'specific_card_copies' && (
                                       <select
-                                        value={editPrivScopeColId}
-                                        onChange={(e) => setEditPrivScopeColId(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                        value={editPrivReqCardId}
+                                        onChange={(e) => setEditPrivReqCardId(e.target.value)}
+                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs max-w-[240px]"
                                       >
-                                        <option value="">🌍 Ámbito Global</option>
-                                        {roomActiveCollections.map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            📚 Solo {c.subject || c.title} ({c.title})
+                                        <option value="">Selecciona carta del temario...</option>
+                                        {roomStudyCards.map((sc) => (
+                                          <option key={sc.id} value={sc.id}>
+                                            {sc.icon} {sc.title}
                                           </option>
                                         ))}
                                       </select>
-                                      <div className="flex items-center gap-2">
-                                        <select
-                                          value={editPrivEffectType}
-                                          onChange={(e) => setEditPrivEffectType(e.target.value as CardEffectType)}
-                                          className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
-                                        >
-                                          <option value="manual">🎓 Privilegio manual</option>
-                                          <option value="coins">🪙 Monedas automáticas</option>
-                                        </select>
-                                        {editPrivEffectType === 'coins' && (
-                                          <input
-                                            type="number"
-                                            min={5}
-                                            max={500}
-                                            value={editPrivEffectCoins}
-                                            onChange={(e) => setEditPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
-                                            className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
-                                          />
-                                        )}
-                                      </div>
-                                    </div>
-                                    <div className="flex justify-end gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingPrivId(null)}
-                                        className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
-                                      >
-                                        Cancelar
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          const scoped = editPrivScopeColId
-                                            ? roomActiveCollections.find((c) => c.id === editPrivScopeColId)
-                                            : null;
-                                          const isCoins = editPrivEffectType === 'coins' && editPrivEffectCoins > 0;
-                                          await handleUpdatePrivilegeCard(card.id, {
-                                            title: editPrivTitle.trim() || card.title,
-                                            summary: editPrivSummary.trim() || card.summary,
-                                            icon: editPrivIcon.trim() || card.icon,
-                                            rarity: editPrivRarity,
-                                            scope_collection_id: scoped ? scoped.id : null,
-                                            scope_label: scoped ? (scoped.subject || scoped.title) : null,
-                                            effect_type: isCoins ? 'coins' : 'manual',
-                                            effect_coins: isCoins ? editPrivEffectCoins : 0,
-                                            requires_teacher_validation: !isCoins,
-                                          });
-                                          setEditingPrivId(null);
-                                        }}
-                                        className="px-3 py-1 rounded-lg bg-amber-600 text-white text-xs font-extrabold cursor-pointer"
-                                      >
-                                        Guardar cambios
-                                      </button>
-                                    </div>
+                                    )}
                                   </div>
-                                ) : (
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="flex items-center gap-2.5">
-                                      <span className="text-2xl">{card.icon}</span>
-                                      <div>
-                                        <div className="flex items-center gap-2 flex-wrap">
+
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingPrivId(null)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold cursor-pointer"
+                                    >
+                                      Cancelar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const scoped = editPrivScopeColId
+                                          ? roomActiveCollections.find((c) => c.id === editPrivScopeColId)
+                                          : null;
+                                        const isCoins = editPrivEffectType === 'coins' && editPrivEffectCoins > 0;
+                                        await handleUpdatePrivilegeCard(card.id, {
+                                          title: editPrivTitle.trim() || card.title,
+                                          summary: editPrivSummary.trim() || card.summary,
+                                          icon: editPrivIcon.trim() || card.icon,
+                                          rarity: editPrivRarity,
+                                          scope_collection_id: scoped ? scoped.id : null,
+                                          scope_label: scoped ? (scoped.subject || scoped.title) : null,
+                                          effect_type: isCoins ? 'coins' : 'manual',
+                                          effect_coins: isCoins ? editPrivEffectCoins : 0,
+                                          requires_teacher_validation: !isCoins,
+                                          requirement_type: editPrivReqType,
+                                          requirement_count: editPrivReqType === 'none' ? 0 : Math.max(1, editPrivReqCount),
+                                          requirement_rarity: editPrivReqType === 'rarity_count' ? editPrivReqRarity : null,
+                                          requirement_card_id:
+                                            editPrivReqType === 'specific_card_copies'
+                                              ? editPrivReqCardId || null
+                                              : null,
+                                        });
+                                        setEditingPrivId(null);
+                                        showToast('Privilegio actualizado');
+                                      }}
+                                      className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                                    >
+                                      Guardar cambios
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                      <span className="text-2xl shrink-0 leading-none mt-0.5">{card.icon}</span>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
                                           <span className="text-sm font-black text-slate-900 dark:text-white">
                                             {card.title}
                                           </span>
@@ -2154,22 +2155,48 @@ export default function TeacherDashboard() {
                                           >
                                             {RARITY_META[card.rarity].label}
                                           </span>
-                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-                                            {card.scope_label ? `📚 ${card.scope_label}` : '🌍 Global'}
-                                          </span>
                                           {isCoinsCard && (
                                             <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                                              ⚡ Auto +{card.effect_coins} 🪙
+                                              ⚡ +{card.effect_coins} 🪙
                                             </span>
                                           )}
                                         </div>
-                                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
                                           {card.summary}
                                         </p>
                                       </div>
                                     </div>
+
                                     {canEditCard ? (
-                                      <div className="flex items-center gap-2 shrink-0">
+                                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer shrink-0">
+                                        <input
+                                          type="checkbox"
+                                          checked={card.is_active}
+                                          onChange={(e) =>
+                                            handleUpdatePrivilegeCard(card.id, { is_active: e.target.checked })
+                                          }
+                                          className="w-4 h-4 accent-amber-600"
+                                        />
+                                        <span>Activa</span>
+                                      </label>
+                                    ) : (
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
+                                        Otro docente
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/60 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                        🔥 {formatPrivilegeRequirement(card)}
+                                      </span>
+                                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300">
+                                        {card.scope_label ? `📚 ${card.scope_label}` : '🌍 Global'}
+                                      </span>
+                                    </div>
+                                    {canEditCard && (
+                                      <div className="flex items-center gap-1.5">
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -2181,10 +2208,15 @@ export default function TeacherDashboard() {
                                             setEditPrivScopeColId(card.scope_collection_id || '');
                                             setEditPrivEffectType(card.effect_type || 'manual');
                                             setEditPrivEffectCoins(card.effect_coins || 20);
+                                            setEditPrivReqType(card.requirement_type || 'none');
+                                            setEditPrivReqCount(card.requirement_count || 1);
+                                            setEditPrivReqRarity(card.requirement_rarity || 'rare');
+                                            setEditPrivReqCardId(card.requirement_card_id || '');
                                           }}
-                                          className="px-2 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                                          className="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                         >
-                                          Editar
+                                          <Edit3 className="w-3 h-3" />
+                                          <span>Editar</span>
                                         </button>
                                         <button
                                           type="button"
@@ -2194,302 +2226,205 @@ export default function TeacherDashboard() {
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
-                                        <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
-                                          <input
-                                            type="checkbox"
-                                            checked={card.is_active}
-                                            onChange={(e) =>
-                                              handleUpdatePrivilegeCard(card.id, { is_active: e.target.checked })
-                                            }
-                                            className="w-4 h-4 accent-amber-600"
-                                          />
-                                          <span>Activa</span>
-                                        </label>
                                       </div>
-                                    ) : (
-                                      <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
-                                        De otro docente
-                                      </span>
                                     )}
                                   </div>
-                                )}
-
-                                {canEditCard && (
-                                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/70 text-xs">
-                                    <Settings className="w-3.5 h-3.5 text-slate-400" />
-                                    <span className="text-slate-600 dark:text-slate-400 font-semibold">
-                                      Requisito al jugar:
-                                    </span>
-                                    <select
-                                      value={card.requirement_type}
-                                      onChange={(e) =>
-                                        handleUpdatePrivilegeCard(card.id, {
-                                          requirement_type: e.target.value as RequirementType,
-                                          ...(e.target.value === 'rarity_count' && !card.requirement_rarity
-                                            ? { requirement_rarity: 'rare' }
-                                            : {}),
-                                        })
-                                      }
-                                      className="px-2.5 py-1 rounded-lg magrana-input text-xs font-medium"
-                                    >
-                                      <option value="none">Ninguno (solo destruir esta)</option>
-                                      <option value="collection_count">Sacrificar X cartas de temario</option>
-                                      <option value="rarity_count">Sacrificar X cartas de una rareza</option>
-                                      <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
-                                      <option value="same_card_copies">Tener X copias de esta misma carta</option>
-                                    </select>
-
-                                    {card.requirement_type !== 'none' && (
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={20}
-                                        value={card.requirement_count}
-                                        onChange={(e) =>
-                                          handleUpdatePrivilegeCard(card.id, {
-                                            requirement_count: Math.max(1, Number(e.target.value) || 1),
-                                          })
-                                        }
-                                        className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
-                                      />
-                                    )}
-
-                                    {card.requirement_type === 'rarity_count' && (
-                                      <select
-                                        value={card.requirement_rarity || 'rare'}
-                                        onChange={(e) =>
-                                          handleUpdatePrivilegeCard(card.id, {
-                                            requirement_rarity: e.target.value as CardRarity,
-                                          })
-                                        }
-                                        className="px-2.5 py-1 rounded-lg magrana-input text-xs font-semibold"
-                                      >
-                                        <option value="common">Común</option>
-                                        <option value="rare">Rara</option>
-                                        <option value="epic">Épica</option>
-                                        <option value="legendary">Legendaria</option>
-                                      </select>
-                                    )}
-
-                                    {card.requirement_type === 'specific_card_copies' && (
-                                      <select
-                                        value={card.requirement_card_id || ''}
-                                        onChange={(e) =>
-                                          handleUpdatePrivilegeCard(card.id, {
-                                            requirement_card_id: e.target.value || null,
-                                          })
-                                        }
-                                        className="px-2.5 py-1 rounded-lg magrana-input text-xs max-w-[220px]"
-                                      >
-                                        <option value="">Selecciona carta del temario...</option>
-                                        {roomStudyCards.map((sc) => (
-                                          <option key={sc.id} value={sc.id}>
-                                            {sc.icon} {sc.title}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* SUBTAB 3: Validaciones */}
-                    {roomSubTab === 'validations' && (() => {
-                      const visibleRedemptions =
-                        validationFilter === 'mine'
-                          ? redemptions.filter(
-                              (r) => !r.target_teacher_id || r.target_teacher_id === user?.id
-                            )
-                          : redemptions;
-                      return (
-                      <div className="magrana-card rounded-2xl p-5 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700/80">
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            Si rechazas un canje pendiente, <strong>todas las cartas destruidas se devuelven automáticamente</strong> al alumno.
-                          </p>
-                          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-bold">
-                            <button
-                              type="button"
-                              onClick={() => setValidationFilter('all')}
-                              className={`px-3 py-1 rounded-lg cursor-pointer ${
-                                validationFilter === 'all'
-                                  ? 'bg-amber-600 text-white'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              Todas ({redemptions.length})
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setValidationFilter('mine')}
-                              className={`px-3 py-1 rounded-lg cursor-pointer ${
-                                validationFilter === 'mine'
-                                  ? 'bg-amber-600 text-white'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              Mis privilegios
-                            </button>
-                          </div>
-                        </div>
-
-                        {visibleRedemptions.length === 0 ? (
-                          <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
-                            <ShieldCheck className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto mb-2" />
-                            Todavía no hay canjes registrados en esta vista.
-                          </div>
-                        ) : (
-                          visibleRedemptions.map((red) => (
-                            <div
-                              key={red.id}
-                              className="p-4 rounded-xl magrana-well flex flex-wrap items-center justify-between gap-3"
-                            >
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-sm font-black text-slate-900 dark:text-white">
-                                    {red.student_name}
-                                  </span>
-                                  <span className="text-xs text-amber-700 dark:text-amber-300 font-bold">
-                                    usó «{red.card_title}»
-                                  </span>
-                                  {red.scope_label && (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-                                      📚 {red.scope_label}
-                                    </span>
-                                  )}
-                                  {red.effect_type === 'coins' && (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                                      🪙 Monedas auto
-                                    </span>
-                                  )}
-                                  {red.flash_passed ? (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                                      ✓ Flash superada
-                                    </span>
-                                  ) : red.teacher_note?.includes('Flash fallada') ? (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                                      💥 Flash fallada (carta destruida)
-                                    </span>
-                                  ) : null}
-                                </div>
-                                {Array.isArray(red.consumed_summary) && red.consumed_summary.length > 0 && (
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    🔥 Cartas destruidas:{' '}
-                                    {red.consumed_summary.map((c) => `${c.title} (x${c.count})`).join(', ')}
-                                    {red.refunded ? ' · ↩️ Reembolsadas al alumno' : ''}
-                                  </p>
-                                )}
-                              </div>
-
-                              {red.status === 'pending' ? (
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResolveRedemption(red.id, 'approved')}
-                                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-                                  >
-                                    ✓ Aceptar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResolveRedemption(red.id, 'rejected')}
-                                    className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-extrabold cursor-pointer"
-                                    title="Rechaza y devuelve automáticamente las cartas destruidas al alumno"
-                                  >
-                                    ✕ Rechazar y devolver
-                                  </button>
-                                </div>
-                              ) : (
-                                <span
-                                  className={`text-xs font-extrabold px-2.5 py-1 rounded-lg ${
-                                    red.status === 'approved'
-                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                  }`}
-                                >
-                                  {red.status === 'approved'
-                                    ? '✓ Aceptada'
-                                    : red.refunded
-                                    ? '↩️ Rechazada (devuelta)'
-                                    : '✕ Destruida (Flash fallada)'}
-                                </span>
+                                </>
                               )}
                             </div>
-                          ))
-                        )}
+                          );
+                        })}
                       </div>
-                      );
-                    })()}
+                    </div>
+                  )}
 
-                    {/* SUBTAB 4: Alumnos, Monedas y Control de Cartas */}
-                    {roomSubTab === 'students' && (() => {
-                      const allRoomCards = [...roomPrivilegeCards, ...roomStudyCards];
-                      const cardsById = new Map<string, EdukardCard>();
-                      [...allRoomCards, ...extraInventoryCards].forEach((c) => cardsById.set(c.id, c));
+                  {/* SUBTAB 3: Alumnos y Canjes (Validaciones + Control de Alumnos juntos) */}
+                  {roomSubTab === 'students' && (() => {
+                    const visibleRedemptions =
+                      validationFilter === 'mine'
+                        ? redemptions.filter(
+                            (r) => !r.target_teacher_id || r.target_teacher_id === user?.id
+                          )
+                        : redemptions;
 
-                      const invByStudent = new Map<
-                        string,
-                        Array<{ card_id: string; quantity: number; ever_owned: boolean }>
-                      >();
-                      let totalCopiesInRoom = 0;
-                      roomInventory.forEach((row) => {
-                        totalCopiesInRoom += Math.max(0, Number(row.quantity) || 0);
-                        const list = invByStudent.get(row.student_key) || [];
-                        list.push(row);
-                        invByStudent.set(row.student_key, list);
-                      });
+                    const allRoomCards = [...roomPrivilegeCards, ...roomStudyCards];
+                    const cardsById = new Map<string, EdukardCard>();
+                    [...allRoomCards, ...extraInventoryCards].forEach((c) => cardsById.set(c.id, c));
 
-                      const totalCatalogCount = allRoomCards.length;
-                      const avgDistinct =
-                        wallets.length > 0
-                          ? Math.round(
-                              wallets.reduce((acc, w) => {
-                                const list = invByStudent.get(w.student_key) || [];
-                                return acc + list.filter((x) => x.ever_owned || x.quantity > 0).length;
-                              }, 0) / wallets.length
-                            )
-                          : 0;
+                    const invByStudent = new Map<
+                      string,
+                      Array<{ card_id: string; quantity: number; ever_owned: boolean }>
+                    >();
+                    let totalCopiesInRoom = 0;
+                    roomInventory.forEach((row) => {
+                      totalCopiesInRoom += Math.max(0, Number(row.quantity) || 0);
+                      const list = invByStudent.get(row.student_key) || [];
+                      list.push(row);
+                      invByStudent.set(row.student_key, list);
+                    });
 
-                      const selectedWallet = selectedStudentKey
-                        ? wallets.find((w) => w.student_key === selectedStudentKey) || null
-                        : null;
-                      const selectedInv = selectedWallet
-                        ? (invByStudent.get(selectedWallet.student_key) || []).filter((x) => x.quantity > 0)
-                        : [];
+                    const totalCatalogCount = allRoomCards.length;
+                    const avgDistinct =
+                      wallets.length > 0
+                        ? Math.round(
+                            wallets.reduce((acc, w) => {
+                              const list = invByStudent.get(w.student_key) || [];
+                              return acc + list.filter((x) => x.ever_owned || x.quantity > 0).length;
+                            }, 0) / wallets.length
+                          )
+                        : 0;
 
-                      return (
-                        <div className="magrana-card rounded-2xl p-5 space-y-4">
-                          <div className="flex items-center justify-between gap-2">
+                    const selectedWallet = selectedStudentKey
+                      ? wallets.find((w) => w.student_key === selectedStudentKey) || null
+                      : null;
+                    const selectedInv = selectedWallet
+                      ? (invByStudent.get(selectedWallet.student_key) || []).filter((x) => x.quantity > 0)
+                      : [];
+
+                    return (
+                      <div className="space-y-4">
+                        {/* Bloque 1: Validaciones / Canjes */}
+                        <div className="magrana-card rounded-2xl p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700/80">
                             <div>
-                              <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                                Control general e individual de cartas y monedas
+                              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                                <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                <span>Canjes de Privilegios</span>
+                                {pendingValidationsCount > 0 && (
+                                  <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                                    {pendingValidationsCount} pendientes
+                                  </span>
+                                )}
                               </h3>
-                              <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Consulta el progreso global de la clase o entra en la ficha de cualquier alumno para darle o quitarle cartas.
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                Al rechazar un canje pendiente, las cartas destruidas se devuelven automáticamente al alumno.
                               </p>
                             </div>
-                            <HelpGuideButton
-                              title="Control de Cartas del Alumnado"
-                              subtitle="Supervisa y ajusta el álbum de cada estudiante."
-                              items={[
-                                {
-                                  label: 'Vista general',
-                                  description: 'Muestra el total de cartas en circulación, el álbum desbloqueado por cada alumno y sus monedas actuales.',
-                                },
-                                {
-                                  label: 'Vista individual',
-                                  description: 'Pulsa «🃏 Cartas» en cualquier alumno para ver exactamente qué privilegios y cartas de temario tiene, quitarle copias (−) o regalarle nuevas (+).',
-                                },
-                              ]}
-                            />
+                            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setValidationFilter('all')}
+                                className={`px-3 py-1 rounded-lg cursor-pointer ${
+                                  validationFilter === 'all'
+                                    ? 'bg-amber-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                Todas ({redemptions.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setValidationFilter('mine')}
+                                className={`px-3 py-1 rounded-lg cursor-pointer ${
+                                  validationFilter === 'mine'
+                                    ? 'bg-amber-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                Mis privilegios
+                              </button>
+                            </div>
                           </div>
 
-                          {/* Resumen general de la clase */}
+                          {visibleRedemptions.length === 0 ? (
+                            <p className="text-center py-4 text-xs text-slate-500 dark:text-slate-400">
+                              No hay canjes registrados en esta vista.
+                            </p>
+                          ) : (
+                            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                              {visibleRedemptions.map((red) => (
+                                <div
+                                  key={red.id}
+                                  className="p-3.5 rounded-xl magrana-well flex flex-wrap items-center justify-between gap-3"
+                                >
+                                  <div className="space-y-0.5">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-sm font-black text-slate-900 dark:text-white">
+                                        {red.student_name}
+                                      </span>
+                                      <span className="text-xs text-amber-700 dark:text-amber-300 font-bold">
+                                        usó «{red.card_title}»
+                                      </span>
+                                      {red.scope_label && (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                                          📚 {red.scope_label}
+                                        </span>
+                                      )}
+                                      {red.effect_type === 'coins' && (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                                          🪙 Monedas auto
+                                        </span>
+                                      )}
+                                      {red.flash_passed ? (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                          ✓ Flash superada
+                                        </span>
+                                      ) : red.teacher_note?.includes('Flash fallada') ? (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                          💥 Flash fallada
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    {Array.isArray(red.consumed_summary) && red.consumed_summary.length > 0 && (
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                        🔥 Sacrificadas:{' '}
+                                        {red.consumed_summary.map((c) => `${c.title} (x${c.count})`).join(', ')}
+                                        {red.refunded ? ' · ↩️ Reembolsadas' : ''}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  {red.status === 'pending' ? (
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResolveRedemption(red.id, 'approved')}
+                                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+                                      >
+                                        ✓ Aceptar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResolveRedemption(red.id, 'rejected')}
+                                        className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-extrabold cursor-pointer"
+                                        title="Rechaza y devuelve automáticamente las cartas destruidas al alumno"
+                                      >
+                                        ✕ Rechazar y devolver
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span
+                                      className={`text-xs font-extrabold px-2.5 py-1 rounded-lg ${
+                                        red.status === 'approved'
+                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                      }`}
+                                    >
+                                      {red.status === 'approved'
+                                        ? '✓ Aceptada'
+                                        : red.refunded
+                                        ? '↩️ Rechazada (devuelta)'
+                                        : '✕ Destruida (Flash)'}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Bloque 2: Alumnos, Monedas y Control de Cartas */}
+                        <div className="magrana-card rounded-2xl p-5 space-y-4">
+                          <div>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                              <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                              <span>Alumnos, Monedas y Control de Cartas</span>
+                            </h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              Pulsa «🃏 Cartas» en cualquier alumno para ver, regalar o quitar cartas de su inventario.
+                            </p>
+                          </div>
+
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div className="p-3.5 rounded-xl magrana-well">
                               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
@@ -2501,7 +2436,7 @@ export default function TeacherDashboard() {
                             </div>
                             <div className="p-3.5 rounded-xl magrana-well">
                               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                Cartas en posesión (total clase)
+                                Cartas en posesión (total)
                               </div>
                               <div className="text-xl font-black text-amber-700 dark:text-amber-400 mt-0.5">
                                 {totalCopiesInRoom} 🃏
@@ -2518,12 +2453,20 @@ export default function TeacherDashboard() {
                           </div>
 
                           {wallets.length === 0 ? (
-                            <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
-                              <Users className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto mb-2" />
-                              Vincula una o varias de tus clases de Magrana Control arriba para que tus alumnos entren directamente desde su pestaña <strong>Mis Cartas y Sobres</strong>.
+                            <div className="text-center py-6 text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                              <p>
+                                Vincula tus clases de Magrana Control en <strong>⚙️ Ajustes</strong> para que tus alumnos entren directamente desde su portal.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setRoomSubTab('settings')}
+                                className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                Ir a Ajustes →
+                              </button>
                             </div>
                           ) : (
-                            <div className="space-y-2.5">
+                            <div className="space-y-2">
                               {wallets.map((w) => {
                                 const stInv = invByStudent.get(w.student_key) || [];
                                 const totalCopies = stInv.reduce((acc, x) => acc + Math.max(0, x.quantity || 0), 0);
@@ -2574,7 +2517,7 @@ export default function TeacherDashboard() {
                                         }}
                                         className="px-3 py-1.5 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/35 text-fuchsia-700 dark:text-fuchsia-300 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
                                       >
-                                        <span>🃏 Ver / Editar cartas</span>
+                                        <span>🃏 Cartas</span>
                                       </button>
                                       <button
                                         type="button"
@@ -2764,83 +2707,261 @@ export default function TeacherDashboard() {
                             </div>
                           )}
                         </div>
-                      );
-                    })()}
+                      </div>
+                    );
+                  })()}
 
-                    {/* SUBTAB 5: Compartir / Co-editar con otros docentes */}
-                    {roomSubTab === 'share' && (
-                      <div className="magrana-card rounded-2xl p-5 space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                              <UserPlus className="w-4 h-4 text-fuchsia-600 dark:text-fuchsia-400" />
-                              <span>Invitar a otro docente a co-editar esta gamificación</span>
-                            </h3>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                              Pide a tu compañero su <strong>Código de Usuario</strong> (ej.{' '}
-                              <span className="font-mono text-amber-700 dark:text-amber-300 font-bold">MGR-8K2P9Q</span>). Le aparecerá la invitación en su <strong>Bandeja Central</strong> de Magrana; si acepta, ambos editaréis lo mismo.
-                            </p>
-                          </div>
-                          <HelpGuideButton
-                            title="Co-edición entre docentes"
-                            subtitle="Trabaja en equipo sobre la misma gamificación."
-                            items={[
-                              {
-                                label: 'Código de usuario',
-                                description: 'Cada profesor tiene su propio código MGR-XXXXXX en la parte inferior de la barra izquierda.',
-                              },
-                              {
-                                label: 'Bandeja Central',
-                                description: 'El docente invitado recibe la notificación en su Bandeja Central de Magrana y puede Aceptar o Rechazar.',
-                              },
-                            ]}
-                          />
+                  {/* SUBTAB 4: Ajustes (Clases vinculadas, Monedas automáticas, General, Co-editores, Eliminar) */}
+                  {roomSubTab === 'settings' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Tarjeta 1: Clases de Magrana Control vinculadas */}
+                      <div className="magrana-card rounded-2xl p-5 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <Link2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Clases de Magrana Control vinculadas
+                          </h3>
                         </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Activa qué clases participan en esta gamificación. Los alumnos de esas clases entrarán directamente desde su portal.
+                        </p>
+                        {controlClasses.length === 0 ? (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 p-3 rounded-xl magrana-well">
+                            No se han encontrado clases en Magrana Control todavía. Crea una clase en Magrana Control y aparecerá aquí.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {controlClasses.map((cls) => {
+                              const linked = roomLinkedClassIds.has(cls.id) || selectedRoom.magrana_class_id === cls.id;
+                              return (
+                                <button
+                                  key={cls.id}
+                                  type="button"
+                                  onClick={() => handleToggleClassLink(cls.id)}
+                                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                                    linked
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                                      : 'magrana-well text-slate-600 dark:text-slate-300 hover:border-amber-500/50'
+                                  }`}
+                                >
+                                  <span>{linked ? '✓' : '+'}</span>
+                                  <span>
+                                    {cls.name}
+                                    {cls.subject ? ` (${cls.subject})` : ''}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
 
-                        <form onSubmit={handleInviteCollaborator} className="flex flex-wrap gap-2">
+                      {/* Tarjeta 2: Monedas automáticas (con botón Guardar explícito) */}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          await handleUpdateRoom(selectedRoom.id, {
+                            reward_rules: draftRewards,
+                          });
+                          showToast('Recompensas automáticas guardadas');
+                        }}
+                        className="magrana-card rounded-2xl p-5 space-y-3"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Monedas automáticas por apps de Magrana
+                          </h3>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          En Actimagen y Exámenes se entrega en proporción a la nota (ej. con 20 🪙 máx. y un 5/10, recibe 10 🪙).
+                        </p>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {(
+                            [
+                              ['actimagen', 'Actimagen (máx. con 10)'],
+                              ['examenes', 'Exámenes (máx. con 10)'],
+                              ['colab', 'Magrana Colab'],
+                              ['control_positive', 'Positivo en Control'],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <label
+                              key={key}
+                              className="p-2.5 rounded-xl magrana-well flex flex-col gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                            >
+                              <span>{label}</span>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={200}
+                                  value={draftRewards[key]}
+                                  onChange={(e) =>
+                                    setDraftRewards((prev) => ({
+                                      ...prev,
+                                      [key]: Math.max(0, Number(e.target.value) || 0),
+                                    }))
+                                  }
+                                  className="w-full px-2 py-1 rounded-lg magrana-input text-xs font-extrabold text-amber-700 dark:text-amber-300"
+                                />
+                                <span>🪙</span>
+                              </div>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            Guardar recompensas
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* Tarjeta 3: Configuración general del sobre y Pregunta Flash */}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          await handleUpdateRoom(selectedRoom.id, {
+                            title: editRoomTitle.trim() || selectedRoom.title,
+                            subject: editRoomSubject.trim(),
+                            pack_cost: Math.max(5, editRoomPackCost),
+                            starting_coins: Math.max(0, editRoomStartCoins),
+                            require_flash_on_play: editRoomRequireFlash,
+                          });
+                          showToast('Ajustes generales guardados');
+                        }}
+                        className="magrana-card rounded-2xl p-5 space-y-3"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Settings className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Ajustes del sobre y Pregunta Flash
+                          </h3>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                              Nombre
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editRoomTitle}
+                              onChange={(e) => setEditRoomTitle(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                              Etiqueta / curso
+                            </label>
+                            <input
+                              type="text"
+                              value={editRoomSubject}
+                              onChange={(e) => setEditRoomSubject(e.target.value)}
+                              placeholder="Ej. 4º ESO"
+                              className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                              Coste del sobre (🪙)
+                            </label>
+                            <input
+                              type="number"
+                              min={5}
+                              value={editRoomPackCost}
+                              onChange={(e) => setEditRoomPackCost(Number(e.target.value) || 30)}
+                              className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                              Monedas iniciales (🪙)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={editRoomStartCoins}
+                              onChange={(e) => setEditRoomStartCoins(Number(e.target.value) || 0)}
+                              className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-bold text-center"
+                            />
+                          </div>
+                        </div>
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer pt-1">
+                          <input
+                            type="checkbox"
+                            checked={editRoomRequireFlash}
+                            onChange={(e) => setEditRoomRequireFlash(e.target.checked)}
+                            className="w-4 h-4 accent-amber-600"
+                          />
+                          <span>Exigir Pregunta Flash al jugar privilegios</span>
+                        </label>
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            Guardar ajustes
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* Tarjeta 4: Co-editores */}
+                      <div className="magrana-card rounded-2xl p-5 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <UserPlus className="w-4 h-4 text-fuchsia-600 dark:text-fuchsia-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Co-editores ({collaborators.filter((c) => c.status === 'accepted').length})
+                          </h3>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Invita a otro docente con su código{' '}
+                          <span className="font-mono font-bold text-amber-700 dark:text-amber-300">MGR-XXXXXX</span>. Le llegará a su Bandeja Central de Magrana.
+                        </p>
+                        <form onSubmit={handleInviteCollaborator} className="flex gap-2">
                           <input
                             type="text"
                             value={inviteCodeInput}
                             onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
                             placeholder="MGR-XXXXXX"
-                            className="flex-1 min-w-[180px] px-3.5 py-2.5 rounded-xl magrana-input font-mono text-sm font-bold uppercase focus:outline-none focus:border-fuchsia-500"
+                            className="flex-1 min-w-0 px-3 py-2 rounded-xl magrana-input font-mono text-xs font-bold uppercase focus:outline-none focus:border-fuchsia-500"
                           />
                           <button
                             type="submit"
                             disabled={inviting || !inviteCodeInput.trim()}
-                            className="px-4 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                            className="px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shrink-0"
                           >
-                            {inviting ? 'Enviando...' : 'Enviar invitación'}
+                            {inviting ? 'Enviando...' : 'Invitar'}
                           </button>
                         </form>
-
                         {inviteStatusMsg && (
-                          <div className="p-3 rounded-xl magrana-well text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          <div className="p-2.5 rounded-xl magrana-well text-xs font-semibold text-slate-800 dark:text-slate-200">
                             {inviteStatusMsg}
                           </div>
                         )}
-
                         {collaborators.length > 0 && (
-                          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/80">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                              Docentes invitados
-                            </span>
+                          <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-700/80">
                             {collaborators.map((c) => (
                               <div
                                 key={c.id}
-                                className="p-3 rounded-xl magrana-well flex items-center justify-between gap-2 text-xs"
+                                className="p-2.5 rounded-xl magrana-well flex items-center justify-between gap-2 text-xs"
                               >
-                                <div>
+                                <div className="min-w-0 truncate">
                                   <span className="font-black text-slate-900 dark:text-white">
                                     {c.collaborator_name}
                                   </span>
-                                  <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">
+                                  <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {c.collaborator_code}
                                   </span>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 shrink-0">
                                   <span
-                                    className={`px-2 py-0.5 rounded-lg font-bold ${
+                                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold ${
                                       c.status === 'accepted'
                                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                         : c.status === 'rejected'
@@ -2849,7 +2970,7 @@ export default function TeacherDashboard() {
                                     }`}
                                   >
                                     {c.status === 'accepted'
-                                      ? '✓ Co-editor activo'
+                                      ? '✓ Activo'
                                       : c.status === 'rejected'
                                       ? '✕ Rechazada'
                                       : '⏳ Pendiente'}
@@ -2867,11 +2988,40 @@ export default function TeacherDashboard() {
                           </div>
                         )}
                       </div>
-                    )}
-                  </>
-                )}
-              </section>
-            </div>
+
+                      {/* Tarjeta 5: Zona de peligro (solo creador) */}
+                      {selectedRoom.teacher_id === user?.id && (
+                        <div className="lg:col-span-2 rounded-2xl p-4 bg-rose-500/5 border border-rose-500/25 flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="text-xs font-black text-rose-700 dark:text-rose-400">
+                              Eliminar gamificación
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-400">
+                              Se eliminará esta gamificación y los inventarios asociados (tus colecciones de temario se conservan).
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRoom(selectedRoom)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar gamificación</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Toast sutil de confirmación */}
+            {toastMsg && (
+              <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#1E293B] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-extrabold shadow-lg animate-fade-in">
+                ✓ {toastMsg}
+              </div>
+            )}
           </div>
         )}
       </main>
