@@ -73,45 +73,120 @@ REGLAS ESTRICTAS:
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleParseJson = () => {
-    setParseError(null);
+  const parseCardsFromText = (input: string): { cards: AiCardDraft[]; error: string | null } => {
+    const trimmed = input.trim();
+    if (!trimmed) {
+      return { cards: [], error: null };
+    }
+
     try {
-      const cleaned = jsonInput
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      const raw = JSON.parse(cleaned);
-      const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.cards) ? raw.cards : null;
+      // 1. Si viene dentro de un bloque ```json ... ``` o ``` ... ```, extraerlo
+      const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      let candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
+      // 2. Si hay texto conversacional antes o después del JSON, recortar al primer [ o { hasta el último ] o }
+      const firstBracket = candidate.indexOf('[');
+      const firstBrace = candidate.indexOf('{');
+      let startIdx = -1;
+      let endIdx = -1;
+
+      if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+        startIdx = firstBracket;
+        endIdx = candidate.lastIndexOf(']');
+      } else if (firstBrace !== -1) {
+        startIdx = firstBrace;
+        endIdx = candidate.lastIndexOf('}');
+      }
+
+      if (startIdx !== -1 && endIdx > startIdx) {
+        candidate = candidate.slice(startIdx, endIdx + 1);
+      }
+
+      // 3. Limpiar comas finales inválidas (,] o ,})
+      candidate = candidate.replace(/,\s*([}\]])/g, '$1');
+
+      const raw = JSON.parse(candidate);
+      let arr: any[] | null = null;
+      if (Array.isArray(raw)) {
+        arr = raw;
+      } else if (raw && typeof raw === 'object') {
+        arr =
+          (Array.isArray(raw.cards) && raw.cards) ||
+          (Array.isArray(raw.cartas) && raw.cartas) ||
+          (Array.isArray(raw.items) && raw.items) ||
+          (Array.isArray(raw.collection) && raw.collection) ||
+          (Object.values(raw).find((v) => Array.isArray(v)) as any[] | undefined) ||
+          null;
+      }
+
       if (!arr || arr.length === 0) {
-        setParseError('El JSON debe ser una lista (array) con al menos 1 carta.');
-        return;
+        return {
+          cards: [],
+          error: 'El JSON debe contener una lista (array [...]) con al menos 1 carta.',
+        };
       }
 
       const validRarities: CardRarity[] = ['common', 'rare', 'epic', 'legendary'];
       const normalized: AiCardDraft[] = arr.map((item: any, idx: number) => {
-        const rarity: CardRarity = validRarities.includes(item.rarity) ? item.rarity : 'common';
-        const opts = Array.isArray(item.flash_options) && item.flash_options.length >= 2
-          ? item.flash_options.slice(0, 4).map(String)
-          : ['Verdadero', 'Falso'];
-        const correctIdx = Math.max(0, Math.min(opts.length - 1, Number(item.flash_correct_index) || 0));
+        const rarityRaw = String(item.rarity || item.rareza || 'common').toLowerCase();
+        const rarity: CardRarity = validRarities.includes(rarityRaw as CardRarity)
+          ? (rarityRaw as CardRarity)
+          : 'common';
+        const rawOpts = item.flash_options || item.options || item.opciones;
+        const opts =
+          Array.isArray(rawOpts) && rawOpts.length >= 2
+            ? rawOpts.slice(0, 4).map(String)
+            : ['Verdadero', 'Falso'];
+        const correctIdx = Math.max(
+          0,
+          Math.min(opts.length - 1, Number(item.flash_correct_index ?? item.correct_index ?? 0) || 0)
+        );
         return {
-          title: String(item.title || `Concepto ${idx + 1}`).trim().slice(0, 80),
-          summary: String(item.summary || '').trim().slice(0, 320),
+          title: String(item.title || item.titulo || item.name || `Concepto ${idx + 1}`)
+            .trim()
+            .slice(0, 80),
+          summary: String(item.summary || item.resumen || item.description || '')
+            .trim()
+            .slice(0, 320),
           rarity,
-          icon: String(item.icon || '📘').trim().slice(0, 4),
+          icon: String(item.icon || item.icono || '📘').trim().slice(0, 4),
           color: String(item.color || '#6366f1').trim(),
-          flash_question: String(item.flash_question || '').trim(),
+          flash_question: String(item.flash_question || item.question || item.pregunta || '').trim(),
           flash_options: opts,
           flash_correct_index: correctIdx,
         };
       });
 
-      setParsedCards(normalized);
-    } catch (err: any) {
-      setParseError('JSON no válido. Asegúrate de copiar solo el array [...] que devolvió la IA.');
+      return { cards: normalized, error: null };
+    } catch {
+      return {
+        cards: [],
+        error: 'JSON no válido o incompleto. Asegúrate de copiar todo el bloque [...] que devolvió la IA.',
+      };
     }
+  };
+
+  const handleJsonChange = (val: string) => {
+    setJsonInput(val);
+    if (!val.trim()) {
+      setParsedCards([]);
+      setParseError(null);
+      return;
+    }
+    const { cards, error } = parseCardsFromText(val);
+    setParsedCards(cards);
+    setParseError(error);
+  };
+
+  const handleParseJson = () => {
+    if (!jsonInput.trim()) {
+      setParsedCards([]);
+      setParseError('Pega primero el JSON que te devolvió la IA.');
+      return;
+    }
+    const { cards, error } = parseCardsFromText(jsonInput);
+    setParsedCards(cards);
+    setParseError(error);
   };
 
   const handleSaveCollection = async () => {
@@ -375,7 +450,7 @@ REGLAS ESTRICTAS:
           <textarea
             rows={4}
             value={jsonInput}
-            onChange={(e) => setJsonInput(e.target.value)}
+            onChange={(e) => handleJsonChange(e.target.value)}
             placeholder='[ { "title": "...", "summary": "...", "rarity": "common", ... } ]'
             className="w-full px-3.5 py-2.5 rounded-xl magrana-input font-mono text-xs focus:outline-none focus:border-emerald-500"
           />
