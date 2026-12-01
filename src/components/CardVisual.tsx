@@ -145,14 +145,14 @@ export default function CardVisual({
         boxShadow: isLockedInAlbum ? 'none' : theme.outerGlow,
         background: theme.frameGradient,
       }}
-      className={`relative aspect-[5/7] w-full rounded-[18px] p-[5px] select-none ${
+      className={`relative w-full h-full flex flex-col rounded-[18px] p-[5px] select-none ${
         isLockedInAlbum ? 'opacity-45 grayscale' : ''
       }`}
     >
       {/* Cuerpo interior de la carta */}
       <div
         style={{ background: theme.bodyGradient }}
-        className="relative w-full h-full rounded-[13px] overflow-hidden flex flex-col justify-between p-2.5"
+        className="relative w-full flex-1 rounded-[13px] overflow-hidden flex flex-col justify-between p-2.5"
       >
         {/* Efecto Holográfico Arcoíris (Legendaria) */}
         {theme.isLegendary && !isLockedInAlbum && (
@@ -185,7 +185,7 @@ export default function CardVisual({
         >
           <h4
             style={{ color: theme.titleColor }}
-            className={`font-black leading-tight truncate ${
+            className={`font-black leading-snug break-words min-w-0 ${
               compact ? 'text-[11px]' : 'text-xs sm:text-[13px]'
             }`}
             title={isLockedInAlbum ? 'Carta sin descubrir' : card.title}
@@ -221,9 +221,11 @@ export default function CardVisual({
           </div>
         </div>
 
-        {/* 2. VENTANA DE ARTE / ILUSTRACIÓN TCG (~42% altura) */}
+        {/* 2. VENTANA DE ARTE / ILUSTRACIÓN TCG */}
         <div
-          className="relative z-10 mt-1.5 flex-[1.08] min-h-0 rounded-xl border-2 flex items-center justify-center overflow-hidden"
+          className={`relative z-10 mt-1.5 shrink-0 w-full ${
+            compact ? 'aspect-[16/10]' : 'aspect-[4/3]'
+          } rounded-xl border-2 flex items-center justify-center overflow-hidden`}
           style={{
             background: theme.artBg,
             borderColor: `${theme.accent}70`,
@@ -301,15 +303,15 @@ export default function CardVisual({
           </span>
         </div>
 
-        {/* 4. CAJA DE DESCRIPCIÓN / EFECTO + REQUISITO */}
+        {/* 4. CAJA DE DESCRIPCIÓN / EFECTO + REQUISITO (texto completo sin recortes) */}
         <div
-          className="relative z-10 mt-1.5 flex-1 min-h-0 rounded-lg px-2 py-1.5 flex flex-col justify-between gap-1 overflow-hidden"
+          className="relative z-10 mt-1.5 flex-1 rounded-lg px-2.5 py-2 flex flex-col justify-between gap-1.5"
           style={{ backgroundColor: theme.textBoxBg }}
         >
           <p
             style={{ color: theme.textColor }}
-            className={`leading-snug overflow-hidden ${
-              compact ? 'text-[10px] line-clamp-3' : 'text-[11px] line-clamp-4'
+            className={`leading-snug whitespace-pre-line break-words ${
+              compact ? 'text-[10.5px]' : 'text-[11.5px] sm:text-xs'
             } ${theme.isDark ? 'font-medium' : 'font-serif'}`}
           >
             {isLockedInAlbum
@@ -319,7 +321,7 @@ export default function CardVisual({
 
           {requirementLabel && !isLockedInAlbum && (
             <div
-              className="text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 truncate border"
+              className="text-[9.5px] sm:text-[10px] font-bold px-1.5 py-1 rounded-md flex items-start gap-1 leading-tight border"
               style={{
                 backgroundColor: theme.isDark ? 'rgba(0,0,0,0.45)' : 'rgba(109,76,65,0.12)',
                 borderColor: `${theme.accent}45`,
@@ -327,8 +329,8 @@ export default function CardVisual({
               }}
               title={requirementLabel}
             >
-              <Flame className="w-3 h-3 text-amber-500 shrink-0" />
-              <span className="truncate">{requirementLabel}</span>
+              <Flame className="w-3 h-3 text-amber-500 shrink-0 mt-0.5" />
+              <span className="break-words">{requirementLabel}</span>
             </div>
           )}
         </div>
