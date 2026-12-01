@@ -24,6 +24,7 @@ interface DrawnCard {
   kind: EdukardCard['kind'];
   icon: string;
   color: string;
+  image_url?: string | null;
   new_quantity: number;
   is_new: boolean;
 }
@@ -287,20 +288,30 @@ export default function StudentRoom() {
     const ownedQty = invByCardId[card.id]?.quantity || 0;
     if (ownedQty < 1) return { canPlay: false, label: null };
 
+    const coinCost = Math.max(0, Number(card.coin_cost) || 0);
+    const walletCoins = wallet?.coins ?? 0;
+    const hasEnoughCoins = walletCoins >= coinCost;
+    const coinSuffix =
+      coinCost > 0
+        ? hasEnoughCoins
+          ? ` + ${coinCost} 🪙`
+          : ` + ${coinCost} 🪙 (tienes ${walletCoins})`
+        : '';
+
     if (card.requirement_type === 'same_card_copies' && card.requirement_count > 1) {
-      const ok = ownedQty >= card.requirement_count;
+      const ok = ownedQty >= card.requirement_count && hasEnoughCoins;
       return {
         canPlay: ok,
-        label: `Destruye ${card.requirement_count} copias de esta carta (tienes ${ownedQty}/${card.requirement_count})`,
+        label: `Destruye ${card.requirement_count} copias de esta carta (tienes ${ownedQty}/${card.requirement_count})${coinSuffix}`,
       };
     }
     if (card.requirement_type === 'specific_card_copies' && card.requirement_card_id && card.requirement_count > 0) {
       const reqCard = cardsById[card.requirement_card_id];
       const have = invByCardId[card.requirement_card_id]?.quantity || 0;
-      const ok = have >= card.requirement_count;
+      const ok = have >= card.requirement_count && hasEnoughCoins;
       return {
         canPlay: ok,
-        label: `Destruye esta + ${card.requirement_count}x «${reqCard?.title || 'Carta requerida'}» (tienes ${have}/${card.requirement_count})`,
+        label: `Destruye esta + ${card.requirement_count}x «${reqCard?.title || 'Carta requerida'}» (tienes ${have}/${card.requirement_count})${coinSuffix}`,
       };
     }
     if (card.requirement_type === 'rarity_mix' && card.requirement_rarities) {
@@ -309,26 +320,32 @@ export default function StudentRoom() {
         .map((r) => ({ r, need: Math.max(0, Number(card.requirement_rarities?.[r]) || 0) }))
         .filter((x) => x.need > 0);
       if (entries.length === 0) {
-        return { canPlay: true, label: 'Al jugarla, esta carta se destruye' };
+        return {
+          canPlay: hasEnoughCoins,
+          label:
+            coinCost > 0
+              ? `Coste: ${coinCost} 🪙${hasEnoughCoins ? '' : ` (tienes ${walletCoins})`} · Esta carta se destruye`
+              : 'Al jugarla, esta carta se destruye',
+        };
       }
       const haveByR: Record<CardRarity, number> = { common: 0, rare: 0, epic: 0, legendary: 0 };
       eligible.forEach((x) => {
         haveByR[x.card.rarity] = (haveByR[x.card.rarity] || 0) + x.qty;
       });
-      const ok = entries.every((x) => haveByR[x.r] >= x.need);
+      const ok = entries.every((x) => haveByR[x.r] >= x.need) && hasEnoughCoins;
       const parts = entries.map(
         (x) => `${x.need} ${RARITY_META[x.r].label}${x.need > 1 ? 's' : ''} (${haveByR[x.r]}/${x.need})`
       );
       const scopeSuffix = card.scope_label ? ` de ${card.scope_label}` : '';
       return {
         canPlay: ok,
-        label: `Sacrifica${scopeSuffix}: ${parts.join(' + ')}`,
+        label: `Sacrifica${scopeSuffix}: ${parts.join(' + ')}${coinSuffix}`,
       };
     }
     if ((card.requirement_type === 'collection_count' || card.requirement_type === 'rarity_count') && card.requirement_count > 0) {
       const eligible = getEligibleStudyCardsForPrivilege(card);
       const have = eligible.reduce((sum, x) => sum + x.qty, 0);
-      const ok = have >= card.requirement_count;
+      const ok = have >= card.requirement_count && hasEnoughCoins;
       const scopeSuffix = card.scope_label ? ` de ${card.scope_label}` : '';
       const raritySuffix =
         card.requirement_type === 'rarity_count' && card.requirement_rarity
@@ -336,10 +353,16 @@ export default function StudentRoom() {
           : '';
       return {
         canPlay: ok,
-        label: `Sacrifica ${card.requirement_count} cartas de temario${raritySuffix}${scopeSuffix} (tienes ${have}/${card.requirement_count})`,
+        label: `Sacrifica ${card.requirement_count} cartas de temario${raritySuffix}${scopeSuffix} (tienes ${have}/${card.requirement_count})${coinSuffix}`,
       };
     }
-    return { canPlay: true, label: 'Al jugarla, esta carta se destruye' };
+    return {
+      canPlay: hasEnoughCoins,
+      label:
+        coinCost > 0
+          ? `Coste: ${coinCost} 🪙${hasEnoughCoins ? '' : ` (tienes ${walletCoins})`} · Esta carta se destruye`
+          : 'Al jugarla, esta carta se destruye',
+    };
   };
 
   const handleOpenPack = async () => {
@@ -513,7 +536,7 @@ export default function StudentRoom() {
       if (data?.flash_failed) {
         setPlayResultBanner({
           kind: 'danger',
-          text: `💥 Respuesta incorrecta. «${playingCard.title}» se ha destruido sin hacer su efecto (tus cartas de temario se han salvado). ¡Repasa tu álbum antes de volver a intentarlo!`,
+          text: `💥 Respuesta incorrecta. «${playingCard.title}» se ha destruido sin hacer su efecto (tus cartas de temario y monedas se han salvado). ¡Repasa tu álbum antes de volver a intentarlo!`,
         });
       } else if ((data?.coins_awarded || 0) > 0) {
         setPlayResultBanner({
@@ -525,9 +548,10 @@ export default function StudentRoom() {
         const consumedList = Array.isArray(data?.consumed)
           ? data.consumed.map((c: any) => `${c.title} (x${c.count})`).join(', ')
           : playingCard.title;
+        const spentCoinsText = (data?.coins_spent || 0) > 0 ? ` y ${data.coins_spent} 🪙` : '';
         setPlayResultBanner({
           kind: 'success',
-          text: `✨ ¡Jugaste «${playingCard.title}»! Se destruyeron: ${consumedList}. ${
+          text: `✨ ¡Jugaste «${playingCard.title}»! Se consumieron: ${consumedList}${spentCoinsText}. ${
             playingCard.requires_teacher_validation ? 'Enviada al docente para validar.' : ''
           }`,
         });
@@ -815,6 +839,7 @@ export default function StudentRoom() {
                       kind: dc.kind,
                       icon: dc.icon,
                       color: dc.color,
+                      image_url: dc.image_url || null,
                     } as EdukardCard);
                     return (
                       <div key={`${dc.card_id}-${idx}`} className="animate-card-pop" style={{ animationDelay: `${idx * 120}ms` }}>
@@ -880,34 +905,46 @@ export default function StudentRoom() {
                 {redemptions.map((red) => (
                   <div
                     key={red.id}
-                    className="p-3 rounded-xl bg-slate-950 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="p-3 rounded-xl bg-slate-950 border border-white/10 space-y-1.5 text-xs"
                   >
-                    <div className="min-w-0">
-                      <span className="font-bold text-white">{red.card_title}</span>
-                      {red.scope_label && (
-                        <span className="ml-2 text-[10px] font-bold text-indigo-300">({red.scope_label})</span>
-                      )}
-                      {red.refunded && (
-                        <span className="ml-2 text-[10px] text-emerald-300">· Cartas devueltas</span>
-                      )}
-                    </div>
-                    <span
-                      className={`font-extrabold px-2 py-0.5 rounded-lg ${
-                        red.status === 'approved'
-                          ? 'bg-emerald-500/15 text-emerald-300'
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-white">{red.card_title}</span>
+                        {red.scope_label && (
+                          <span className="ml-2 text-[10px] font-bold text-indigo-300">({red.scope_label})</span>
+                        )}
+                        {(red.coins_spent || 0) > 0 && (
+                          <span className="ml-2 text-[10px] font-bold text-amber-300">· −{red.coins_spent} 🪙</span>
+                        )}
+                        {red.refunded && (
+                          <span className="ml-2 text-[10px] text-emerald-300">
+                            · {(red.coins_spent || 0) > 0 ? 'Cartas y monedas devueltas' : 'Cartas devueltas'}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
+                          red.status === 'approved'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : red.status === 'rejected'
+                            ? 'bg-red-500/15 text-red-300'
+                            : 'bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {red.status === 'approved'
+                          ? '✓ Aceptada'
+                          : red.refunded
+                          ? '↩️ Rechazada (devuelta)'
                           : red.status === 'rejected'
-                          ? 'bg-red-500/15 text-red-300'
-                          : 'bg-amber-500/15 text-amber-300'
-                      }`}
-                    >
-                      {red.status === 'approved'
-                        ? '✓ Aceptada'
-                        : red.refunded
-                        ? '↩️ Rechazada (devuelta)'
-                        : red.status === 'rejected'
-                        ? '💥 Destruida (Flash fallada)'
-                        : '⏳ Pendiente'}
-                    </span>
+                          ? '💥 Destruida (Flash fallada)'
+                          : '⏳ Pendiente'}
+                      </span>
+                    </div>
+                    {red.teacher_note && !red.teacher_note.includes('Flash fallada') && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-200 font-semibold">
+                        📋 Indicación del docente: {red.teacher_note}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1073,6 +1110,15 @@ export default function StudentRoom() {
               </button>
             </div>
 
+            {(playingCard.coin_cost || 0) > 0 && (
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-bold flex items-center justify-between gap-2">
+                <span>🪙 Coste adicional en monedas al activar:</span>
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/25 text-amber-300 font-black">
+                  {playingCard.coin_cost} 🪙
+                </span>
+              </div>
+            )}
+
             {playStep === 'sacrifice' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 space-y-1">
@@ -1231,7 +1277,9 @@ export default function StudentRoom() {
             {playStep === 'confirm' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-                  ⚠️ Al confirmar, <strong>«{playingCard.title}» y las cartas seleccionadas se destruirán</strong> de tu inventario.
+                  ⚠️ Al confirmar, <strong>«{playingCard.title}»</strong>
+                  {totalSacrificeNeeded > 0 ? ' y las cartas seleccionadas se destruirán' : ' se destruirá'} de tu inventario
+                  {(playingCard.coin_cost || 0) > 0 ? ` y se descontarán ${playingCard.coin_cost} 🪙 de tu saldo` : ''}.
                 </div>
                 <button
                   type="button"

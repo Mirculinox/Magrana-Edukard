@@ -87,6 +87,12 @@ export default function TeacherDashboard() {
   const [adjustingCard, setAdjustingCard] = useState<string | null>(null);
   const [redemptions, setRedemptions] = useState<EdukardRedemption[]>([]);
   const [validationFilter, setValidationFilter] = useState<'all' | 'mine'>('all');
+  const [redemptionNotes, setRedemptionNotes] = useState<Record<string, string>>({});
+
+  // Mini-calculadora de economía docente (Ajustes)
+  const [calcWeeks, setCalcWeeks] = useState<number>(16);
+  const [calcSessionsPerWeek, setCalcSessionsPerWeek] = useState<number>(3);
+  const [calcCollections, setCalcCollections] = useState<number>(3);
 
   // Modals & forms
   const [showAiModal, setShowAiModal] = useState(false);
@@ -114,13 +120,16 @@ export default function TeacherDashboard() {
   const [newPrivIcon, setNewPrivIcon] = useState('⭐');
   const [newPrivImageUrl, setNewPrivImageUrl] = useState('');
   const [newPrivRarity, setNewPrivRarity] = useState<CardRarity>('rare');
-  const [newPrivReqType, setNewPrivReqType] = useState<RequirementType>('collection_count');
+  const [newPrivReqType, setNewPrivReqType] = useState<RequirementType>('rarity_mix');
   const [newPrivReqCount, setNewPrivReqCount] = useState(3);
+  const [newPrivReqRarity, setNewPrivReqRarity] = useState<CardRarity>('rare');
+  const [newPrivReqCardId, setNewPrivReqCardId] = useState<string>('');
+  const [newPrivCoinCost, setNewPrivCoinCost] = useState<number>(0);
   const [newPrivReqMix, setNewPrivReqMix] = useState<Record<CardRarity, number>>({
     common: 2,
-    rare: 0,
+    rare: 1,
     epic: 0,
-    legendary: 1,
+    legendary: 0,
   });
   const [newPrivScopeColId, setNewPrivScopeColId] = useState<string>('');
   const [newPrivEffectType, setNewPrivEffectType] = useState<CardEffectType>('manual');
@@ -138,6 +147,7 @@ export default function TeacherDashboard() {
   const [editPrivReqCount, setEditPrivReqCount] = useState<number>(1);
   const [editPrivReqRarity, setEditPrivReqRarity] = useState<CardRarity>('rare');
   const [editPrivReqCardId, setEditPrivReqCardId] = useState<string>('');
+  const [editPrivCoinCost, setEditPrivCoinCost] = useState<number>(0);
   const [editPrivReqMix, setEditPrivReqMix] = useState<Record<CardRarity, number>>({
     common: 2,
     rare: 0,
@@ -517,8 +527,14 @@ export default function TeacherDashboard() {
     });
   }, [selectedRoom]);
 
-  const formatPrivilegeRequirement = (card: Pick<EdukardCard, 'requirement_type' | 'requirement_count' | 'requirement_rarity' | 'requirement_card_id' | 'requirement_rarities' | 'scope_label'>): string => {
-    if (card.requirement_type === 'none') return 'Solo consume esta carta';
+  const formatPrivilegeRequirement = (card: Pick<EdukardCard, 'requirement_type' | 'requirement_count' | 'requirement_rarity' | 'requirement_card_id' | 'requirement_rarities' | 'scope_label' | 'coin_cost'>): string => {
+    const coinCost = Math.max(0, Number(card.coin_cost) || 0);
+    const withCoins = (base: string, isNone = false) => {
+      if (coinCost <= 0) return base;
+      return isNone ? `Coste: ${coinCost} 🪙 (y destruye esta carta)` : `${base} + ${coinCost} 🪙`;
+    };
+
+    if (card.requirement_type === 'none') return withCoins('Solo consume esta carta', true);
     if (card.requirement_type === 'rarity_mix' && card.requirement_rarities) {
       const parts = (['common', 'rare', 'epic', 'legendary'] as CardRarity[])
         .map((r) => {
@@ -527,24 +543,24 @@ export default function TeacherDashboard() {
           return `${n} ${RARITY_META[r].label}${n > 1 ? 's' : ''}`;
         })
         .filter(Boolean);
-      if (parts.length === 0) return 'Solo consume esta carta';
-      return `Sacrifica ${parts.join(' + ')} de temario`;
+      if (parts.length === 0) return withCoins('Solo consume esta carta', true);
+      return withCoins(`Sacrifica ${parts.join(' + ')} de temario`);
     }
     if (card.requirement_type === 'collection_count') {
-      return `Sacrifica ${card.requirement_count} ${card.requirement_count === 1 ? 'carta' : 'cartas'} de temario`;
+      return withCoins(`Sacrifica ${card.requirement_count} ${card.requirement_count === 1 ? 'carta' : 'cartas'} de temario`);
     }
     if (card.requirement_type === 'rarity_count') {
       const rLabel = RARITY_META[card.requirement_rarity || 'rare'].label.toLowerCase();
-      return `Sacrifica ${card.requirement_count} ${rLabel}${card.requirement_count > 1 ? 's' : ''}`;
+      return withCoins(`Sacrifica ${card.requirement_count} ${rLabel}${card.requirement_count > 1 ? 's' : ''}`);
     }
     if (card.requirement_type === 'specific_card_copies') {
       const target = roomStudyCards.find((sc) => sc.id === card.requirement_card_id);
-      return `Sacrifica x${card.requirement_count} «${target?.title || 'carta concreta'}»`;
+      return withCoins(`Sacrifica x${card.requirement_count} «${target?.title || 'carta concreta'}»`);
     }
     if (card.requirement_type === 'same_card_copies') {
-      return `Requiere x${card.requirement_count} copias de esta carta`;
+      return withCoins(`Requiere x${card.requirement_count} copias de esta carta`);
     }
-    return 'Solo consume esta carta';
+    return withCoins('Solo consume esta carta', true);
   };
 
   const handleToggleQuestionBankInRoom = async (bankId: string) => {
@@ -589,7 +605,7 @@ export default function TeacherDashboard() {
       return;
     }
 
-    // Sembrar las cartas de privilegio por defecto en esta sala (incluye effect_type/effect_coins v4)
+    // Sembrar las cartas de privilegio por defecto en esta sala (incluye rarity_mix v6 y coin_cost v8)
     const privRows = DEFAULT_PRIVILEGE_CARDS.map((p) => ({
       teacher_id: user.id,
       room_id: created.id,
@@ -602,6 +618,8 @@ export default function TeacherDashboard() {
       requirement_type: p.requirement_type,
       requirement_rarity: p.requirement_rarity,
       requirement_count: p.requirement_count,
+      requirement_rarities: p.requirement_rarities ?? null,
+      coin_cost: p.coin_cost ?? 0,
       consume_requirements: p.consume_requirements,
       requires_teacher_validation: p.requires_teacher_validation,
       effect_type: p.effect_type,
@@ -609,10 +627,18 @@ export default function TeacherDashboard() {
       is_active: true,
     }));
     const { error: privErr } = await supabase.from('edukard_cards').insert(privRows);
-    if (privErr && /effect_type|effect_coins|column/i.test(privErr.message || '')) {
-      await supabase.from('edukard_cards').insert(
-        privRows.map(({ effect_type: _et, effect_coins: _ec, ...rest }) => rest)
+    if (privErr && /coin_cost|requirement_rarities|effect_type|effect_coins|column/i.test(privErr.message || '')) {
+      const { error: privErr2 } = await supabase.from('edukard_cards').insert(
+        privRows.map(({ coin_cost: _cc, ...rest }) => rest)
       );
+      if (privErr2) {
+        await supabase.from('edukard_cards').insert(
+          privRows.map(({ coin_cost: _cc, requirement_rarities: _rr, effect_type: _et, effect_coins: _ec, ...rest }) => ({
+            ...rest,
+            requirement_type: rest.requirement_type === 'rarity_mix' ? 'collection_count' : rest.requirement_type,
+          }))
+        );
+      }
     }
 
     setNewRoomTitle('');
@@ -681,7 +707,14 @@ export default function TeacherDashboard() {
   };
 
   const handleUpdatePrivilegeCard = async (cardId: string, patch: Partial<EdukardCard>) => {
-    await supabase.from('edukard_cards').update(patch).eq('id', cardId);
+    const { error } = await supabase.from('edukard_cards').update(patch).eq('id', cardId);
+    if (error && /coin_cost|column/i.test(error.message || '')) {
+      const { coin_cost: _cc, ...fallbackPatch } = patch;
+      await supabase.from('edukard_cards').update(fallbackPatch).eq('id', cardId);
+      if ((patch.coin_cost || 0) > 0) {
+        alert('El resto de cambios se guardaron, pero para usar "Coste en monedas" ejecuta antes SQL v8 en Supabase.');
+      }
+    }
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
@@ -699,6 +732,8 @@ export default function TeacherDashboard() {
       requirement_type: tpl.requirement_type,
       requirement_rarity: tpl.requirement_rarity,
       requirement_count: tpl.requirement_count,
+      requirement_rarities: tpl.requirement_rarities ?? null,
+      coin_cost: tpl.coin_cost ?? 0,
       consume_requirements: tpl.consume_requirements,
       requires_teacher_validation: tpl.requires_teacher_validation,
       effect_type: tpl.effect_type,
@@ -706,9 +741,16 @@ export default function TeacherDashboard() {
       is_active: true,
     };
     const { error } = await supabase.from('edukard_cards').insert(row);
-    if (error && /effect_type|effect_coins|column/i.test(error.message || '')) {
-      const { effect_type: _et, effect_coins: _ec, ...fallbackRow } = row;
-      await supabase.from('edukard_cards').insert(fallbackRow);
+    if (error && /coin_cost|requirement_rarities|effect_type|effect_coins|column/i.test(error.message || '')) {
+      const { coin_cost: _cc, ...rowNoCoin } = row;
+      const { error: err2 } = await supabase.from('edukard_cards').insert(rowNoCoin);
+      if (err2) {
+        const { requirement_rarities: _rr, effect_type: _et, effect_coins: _ec, ...fallbackRow } = rowNoCoin;
+        await supabase.from('edukard_cards').insert({
+          ...fallbackRow,
+          requirement_type: fallbackRow.requirement_type === 'rarity_mix' ? 'collection_count' : fallbackRow.requirement_type,
+        });
+      }
     }
     await loadRoomDetail(selectedRoomId);
   };
@@ -757,7 +799,9 @@ export default function TeacherDashboard() {
       image_url: newPrivImageUrl.trim() || null,
       color: colorByRarity[newPrivRarity],
       requirement_type: effectiveReqType,
-      requirement_rarity: null,
+      requirement_rarity: effectiveReqType === 'rarity_count' ? newPrivReqRarity : null,
+      requirement_card_id:
+        effectiveReqType === 'specific_card_copies' ? newPrivReqCardId || null : null,
       requirement_count:
         effectiveReqType === 'rarity_mix'
           ? mixTotal
@@ -765,6 +809,7 @@ export default function TeacherDashboard() {
           ? 0
           : Math.max(1, newPrivReqCount),
       requirement_rarities: effectiveReqType === 'rarity_mix' ? newPrivReqMix : null,
+      coin_cost: Math.max(0, Number(newPrivCoinCost) || 0),
       consume_requirements: true,
       requires_teacher_validation: !isCoins,
       scope_collection_id: scopedCol ? scopedCol.id : null,
@@ -774,26 +819,33 @@ export default function TeacherDashboard() {
       is_active: true,
     };
     const { error } = await supabase.from('edukard_cards').insert(row);
-    if (error && /scope_collection_id|effect_type|requirement_rarities|image_url|column/i.test(error.message || '')) {
-      const {
-        scope_collection_id: _s,
-        scope_label: _sl,
-        effect_type: _et,
-        effect_coins: _ec,
-        requirement_rarities: _rr,
-        image_url: _iu,
-        ...fallbackRow
-      } = row;
-      await supabase.from('edukard_cards').insert(fallbackRow);
+    if (error && /coin_cost|scope_collection_id|effect_type|requirement_rarities|image_url|column/i.test(error.message || '')) {
+      const { coin_cost: _cc, ...rowNoCoin } = row;
+      const { error: err2 } = await supabase.from('edukard_cards').insert(rowNoCoin);
+      if (err2) {
+        const {
+          scope_collection_id: _s,
+          scope_label: _sl,
+          effect_type: _et,
+          effect_coins: _ec,
+          requirement_rarities: _rr,
+          image_url: _iu,
+          ...fallbackRow
+        } = rowNoCoin;
+        await supabase.from('edukard_cards').insert(fallbackRow);
+      }
     }
     setNewPrivTitle('');
     setNewPrivSummary('');
     setNewPrivIcon('⭐');
     setNewPrivImageUrl('');
     setNewPrivRarity('rare');
-    setNewPrivReqType('collection_count');
+    setNewPrivReqType('rarity_mix');
     setNewPrivReqCount(3);
-    setNewPrivReqMix({ common: 2, rare: 0, epic: 0, legendary: 1 });
+    setNewPrivReqRarity('rare');
+    setNewPrivReqCardId('');
+    setNewPrivCoinCost(0);
+    setNewPrivReqMix({ common: 2, rare: 1, epic: 0, legendary: 0 });
     setNewPrivScopeColId('');
     setNewPrivEffectType('manual');
     setNewPrivEffectCoins(20);
@@ -807,18 +859,34 @@ export default function TeacherDashboard() {
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
-  const handleResolveRedemption = async (redemptionId: string, status: 'approved' | 'rejected') => {
+  const handleResolveRedemption = async (
+    redemptionId: string,
+    status: 'approved' | 'rejected',
+    teacherNote?: string
+  ) => {
+    const cleanNote = teacherNote?.trim() || null;
     const { error } = await supabase.rpc('edukard_resolve_redemption', {
       p_redemption_id: redemptionId,
       p_status: status,
+      p_teacher_note: cleanNote,
     });
     if (error) {
       // Fallback si SQL v4 aún no está ejecutado
       await supabase
         .from('edukard_redemptions')
-        .update({ status, resolved_at: new Date().toISOString() })
+        .update({
+          status,
+          ...(cleanNote ? { teacher_note: cleanNote } : {}),
+          resolved_at: new Date().toISOString(),
+        })
         .eq('id', redemptionId);
     }
+    setRedemptionNotes((prev) => {
+      const next = { ...prev };
+      delete next[redemptionId];
+      return next;
+    });
+    showToast(status === 'approved' ? 'Canje aprobado' : 'Canje rechazado y reembolsado');
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
@@ -2431,10 +2499,11 @@ export default function TeacherDashboard() {
                           flash_options: [],
                           flash_correct_index: 0,
                           requirement_type: newPrivReqType,
-                          requirement_card_id: null,
-                          requirement_rarity: null,
+                          requirement_card_id: newPrivReqType === 'specific_card_copies' ? newPrivReqCardId || null : null,
+                          requirement_rarity: newPrivReqType === 'rarity_count' ? newPrivReqRarity : null,
                           requirement_count: newPrivReqCount,
                           requirement_rarities: newPrivReqType === 'rarity_mix' ? newPrivReqMix : null,
+                          coin_cost: Math.max(0, Number(newPrivCoinCost) || 0),
                           consume_requirements: true,
                           requires_teacher_validation: newPrivEffectType !== 'coins',
                           scope_label: newScoped ? (newScoped.subject || newScoped.title) : null,
@@ -2545,27 +2614,56 @@ export default function TeacherDashboard() {
                                     </div>
                                   </label>
                                 </div>
-                                <div className="space-y-2 pt-1">
+                                <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700/70">
                                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Requisito de sacrificio:</span>
+                                    <span className="font-bold">Requisito de cartas:</span>
                                     <select
                                       value={newPrivReqType}
                                       onChange={(e) => setNewPrivReqType(e.target.value as RequirementType)}
                                       className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                                     >
                                       <option value="none">Ninguno (solo destruir esta)</option>
-                                      <option value="collection_count">Sacrificar X cartas de temario</option>
                                       <option value="rarity_mix">Combinación por rarezas (ej. 2 Comunes + 1 Legendaria)</option>
+                                      <option value="collection_count">Sacrificar X cartas de temario (cualquier rareza)</option>
+                                      <option value="rarity_count">Sacrificar X cartas de una rareza</option>
+                                      <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
+                                      <option value="same_card_copies">Tener X copias de esta misma carta</option>
                                     </select>
-                                    {newPrivReqType === 'collection_count' && (
+                                    {newPrivReqType !== 'none' && newPrivReqType !== 'rarity_mix' && (
                                       <input
                                         type="number"
                                         min={1}
                                         max={20}
                                         value={newPrivReqCount}
                                         onChange={(e) => setNewPrivReqCount(Math.max(1, Number(e.target.value) || 1))}
-                                        className="w-16 px-2 py-1 rounded-lg magrana-input text-center font-bold"
+                                        className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center font-bold"
                                       />
+                                    )}
+                                    {newPrivReqType === 'rarity_count' && (
+                                      <select
+                                        value={newPrivReqRarity}
+                                        onChange={(e) => setNewPrivReqRarity(e.target.value as CardRarity)}
+                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
+                                      >
+                                        <option value="common">Común</option>
+                                        <option value="rare">Rara</option>
+                                        <option value="epic">Épica</option>
+                                        <option value="legendary">Legendaria</option>
+                                      </select>
+                                    )}
+                                    {newPrivReqType === 'specific_card_copies' && (
+                                      <select
+                                        value={newPrivReqCardId}
+                                        onChange={(e) => setNewPrivReqCardId(e.target.value)}
+                                        className="px-2.5 py-1.5 rounded-lg magrana-input text-xs max-w-[260px]"
+                                      >
+                                        <option value="">Selecciona carta del temario...</option>
+                                        {roomStudyCards.map((sc) => (
+                                          <option key={sc.id} value={sc.id}>
+                                            {sc.icon} {sc.title} ({RARITY_META[sc.rarity].label})
+                                          </option>
+                                        ))}
+                                      </select>
                                     )}
                                   </div>
                                   {newPrivReqType === 'rarity_mix' && (
@@ -2593,6 +2691,24 @@ export default function TeacherDashboard() {
                                       ))}
                                     </div>
                                   )}
+                                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                    <span className="font-bold">Coste en monedas al activar (opcional):</span>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={500}
+                                        step={5}
+                                        value={newPrivCoinCost}
+                                        onChange={(e) => setNewPrivCoinCost(Math.max(0, Number(e.target.value) || 0))}
+                                        className="w-20 px-2 py-1 rounded-lg magrana-input text-center font-black text-amber-700 dark:text-amber-300"
+                                      />
+                                      <span>🪙</span>
+                                    </div>
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      (0 = sin coste en monedas; combinable con el sacrificio de cartas)
+                                    </span>
+                                  </div>
                                 </div>
                                 <div className="flex justify-end">
                                   <button
@@ -2656,6 +2772,7 @@ export default function TeacherDashboard() {
                                   requirement_rarity: editPrivReqRarity,
                                   requirement_card_id: editPrivReqCardId || null,
                                   requirement_rarities: editPrivReqType === 'rarity_mix' ? editPrivReqMix : null,
+                                  coin_cost: Math.max(0, Number(editPrivCoinCost) || 0),
                                 };
                                 return (
                                 <div className="space-y-3">
@@ -2794,7 +2911,7 @@ export default function TeacherDashboard() {
                                               <option value="">Selecciona carta del temario...</option>
                                               {roomStudyCards.map((sc) => (
                                                 <option key={sc.id} value={sc.id}>
-                                                  {sc.icon} {sc.title}
+                                                  {sc.icon} {sc.title} ({RARITY_META[sc.rarity].label})
                                                 </option>
                                               ))}
                                             </select>
@@ -2826,6 +2943,27 @@ export default function TeacherDashboard() {
                                             ))}
                                           </div>
                                         )}
+
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                          <span className="text-slate-600 dark:text-slate-300 font-bold">
+                                            Coste en monedas al activar:
+                                          </span>
+                                          <div className="inline-flex items-center gap-1.5">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              max={500}
+                                              step={5}
+                                              value={editPrivCoinCost}
+                                              onChange={(e) => setEditPrivCoinCost(Math.max(0, Number(e.target.value) || 0))}
+                                              className="w-20 px-2 py-1 rounded-lg magrana-input text-center font-black text-amber-700 dark:text-amber-300"
+                                            />
+                                            <span>🪙</span>
+                                          </div>
+                                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                            (0 = sin coste en monedas)
+                                          </span>
+                                        </div>
                                       </div>
 
                                       <div className="flex justify-end gap-2">
@@ -2876,6 +3014,7 @@ export default function TeacherDashboard() {
                                                   ? editPrivReqCardId || null
                                                   : null,
                                               requirement_rarities: finalReqType === 'rarity_mix' ? editPrivReqMix : null,
+                                              coin_cost: Math.max(0, Number(editPrivCoinCost) || 0),
                                             });
                                             setEditingPrivId(null);
                                             showToast('Privilegio actualizado');
@@ -2983,6 +3122,7 @@ export default function TeacherDashboard() {
                                               setEditPrivReqCount(card.requirement_count || 1);
                                               setEditPrivReqRarity(card.requirement_rarity || 'rare');
                                               setEditPrivReqCardId(card.requirement_card_id || '');
+                                              setEditPrivCoinCost(Math.max(0, Number(card.coin_cost) || 0));
                                               setEditPrivReqMix({
                                                 common: Number(card.requirement_rarities?.common) || 0,
                                                 rare: Number(card.requirement_rarities?.rare) || 0,
@@ -3109,84 +3249,150 @@ export default function TeacherDashboard() {
                               No hay canjes registrados en esta vista.
                             </p>
                           ) : (
-                            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                              {visibleRedemptions.map((red) => (
+                            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                              {visibleRedemptions.map((red) => {
+                                const draftNote = redemptionNotes[red.id] || '';
+                                return (
                                 <div
                                   key={red.id}
-                                  className="p-3.5 rounded-xl magrana-well flex flex-wrap items-center justify-between gap-3"
+                                  className="p-3.5 rounded-xl magrana-well space-y-2.5"
                                 >
-                                  <div className="space-y-0.5">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="text-sm font-black text-slate-900 dark:text-white">
-                                        {red.student_name}
-                                      </span>
-                                      <span className="text-xs text-amber-700 dark:text-amber-300 font-bold">
-                                        usó «{red.card_title}»
-                                      </span>
-                                      {red.scope_label && (
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-                                          📚 {red.scope_label}
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="space-y-0.5 min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-sm font-black text-slate-900 dark:text-white">
+                                          {red.student_name}
                                         </span>
+                                        <span className="text-xs text-amber-700 dark:text-amber-300 font-bold">
+                                          usó «{red.card_title}»
+                                        </span>
+                                        {red.scope_label && (
+                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                                            📚 {red.scope_label}
+                                          </span>
+                                        )}
+                                        {red.effect_type === 'coins' && (
+                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                                            🪙 Monedas auto
+                                          </span>
+                                        )}
+                                        {(red.coins_spent || 0) > 0 && (
+                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                            −{red.coins_spent} 🪙
+                                          </span>
+                                        )}
+                                        {red.flash_passed ? (
+                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                            ✓ Flash superada
+                                          </span>
+                                        ) : red.teacher_note?.includes('Flash fallada') ? (
+                                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                            💥 Flash fallada
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      {Array.isArray(red.consumed_summary) && red.consumed_summary.length > 0 && (
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                          🔥 Sacrificadas:{' '}
+                                          {red.consumed_summary.map((c) => `${c.title} (x${c.count})`).join(', ')}
+                                          {red.refunded
+                                            ? (red.coins_spent || 0) > 0
+                                              ? ' · ↩️ Cartas y monedas reembolsadas'
+                                              : ' · ↩️ Reembolsadas'
+                                            : ''}
+                                        </p>
                                       )}
-                                      {red.effect_type === 'coins' && (
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                                          🪙 Monedas auto
-                                        </span>
-                                      )}
-                                      {red.flash_passed ? (
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                                          ✓ Flash superada
-                                        </span>
-                                      ) : red.teacher_note?.includes('Flash fallada') ? (
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                                          💥 Flash fallada
-                                        </span>
-                                      ) : null}
+                                      {red.status !== 'pending' &&
+                                        red.teacher_note &&
+                                        !red.teacher_note.includes('Flash fallada') && (
+                                          <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 pt-0.5">
+                                            📋 Condición fijada: {red.teacher_note}
+                                          </p>
+                                        )}
                                     </div>
-                                    {Array.isArray(red.consumed_summary) && red.consumed_summary.length > 0 && (
-                                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                        🔥 Sacrificadas:{' '}
-                                        {red.consumed_summary.map((c) => `${c.title} (x${c.count})`).join(', ')}
-                                        {red.refunded ? ' · ↩️ Reembolsadas' : ''}
-                                      </p>
+
+                                    {red.status !== 'pending' && (
+                                      <span
+                                        className={`text-xs font-extrabold px-2.5 py-1 rounded-lg shrink-0 ${
+                                          red.status === 'approved'
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                        }`}
+                                      >
+                                        {red.status === 'approved'
+                                          ? '✓ Aceptada'
+                                          : red.refunded
+                                          ? '↩️ Rechazada (devuelta)'
+                                          : '✕ Destruida (Flash)'}
+                                      </span>
                                     )}
                                   </div>
 
-                                  {red.status === 'pending' ? (
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleResolveRedemption(red.id, 'approved')}
-                                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-                                      >
-                                        ✓ Aceptar
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleResolveRedemption(red.id, 'rejected')}
-                                        className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-extrabold cursor-pointer"
-                                        title="Rechaza y devuelve automáticamente las cartas destruidas al alumno"
-                                      >
-                                        ✕ Rechazar y devolver
-                                      </button>
+                                  {red.status === 'pending' && (
+                                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/60 space-y-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-0.5">
+                                          Regular efecto:
+                                        </span>
+                                        {[
+                                          { label: '⏱️ Solo 1 hora', text: 'Solo durante 1 hora' },
+                                          { label: '📅 Próxima clase', text: 'Se aplica en la próxima clase' },
+                                          { label: '📝 Próxima práctica', text: 'Válido en la próxima práctica' },
+                                          { label: '📄 Próximo examen', text: 'Válido en el próximo examen' },
+                                        ].map((chip) => (
+                                          <button
+                                            key={chip.label}
+                                            type="button"
+                                            onClick={() =>
+                                              setRedemptionNotes((prev) => ({
+                                                ...prev,
+                                                [red.id]: chip.text,
+                                              }))
+                                            }
+                                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                              draftNote === chip.text
+                                                ? 'bg-amber-500/20 border-amber-500 text-amber-800 dark:text-amber-300'
+                                                : 'bg-white/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                                            }`}
+                                          >
+                                            {chip.label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <input
+                                          type="text"
+                                          value={draftNote}
+                                          onChange={(e) =>
+                                            setRedemptionNotes((prev) => ({
+                                              ...prev,
+                                              [red.id]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder="Nota o condición para el alumno (opcional, ej. «Solo 1 hora en la próxima sesión»)..."
+                                          className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl magrana-input text-xs"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleResolveRedemption(red.id, 'approved', draftNote)}
+                                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                                        >
+                                          ✓ Aceptar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleResolveRedemption(red.id, 'rejected', draftNote)}
+                                          className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-extrabold cursor-pointer shrink-0"
+                                          title="Rechaza y devuelve automáticamente las cartas y monedas al alumno"
+                                        >
+                                          ✕ Rechazar y devolver
+                                        </button>
+                                      </div>
                                     </div>
-                                  ) : (
-                                    <span
-                                      className={`text-xs font-extrabold px-2.5 py-1 rounded-lg ${
-                                        red.status === 'approved'
-                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                      }`}
-                                    >
-                                      {red.status === 'approved'
-                                        ? '✓ Aceptada'
-                                        : red.refunded
-                                        ? '↩️ Rechazada (devuelta)'
-                                        : '✕ Destruida (Flash)'}
-                                    </span>
                                   )}
                                 </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -3554,9 +3760,167 @@ export default function TeacherDashboard() {
                     );
                   })()}
 
-                  {/* SUBTAB 4: Ajustes (Clases vinculadas, Monedas automáticas, General, Co-editores, Eliminar) */}
-                  {roomSubTab === 'settings' && (
+                  {/* SUBTAB 4: Ajustes (Calculadora Economía, Clases vinculadas, Monedas automáticas, General, Co-editores, Eliminar) */}
+                  {roomSubTab === 'settings' && (() => {
+                    const packCost = Math.max(5, editRoomPackCost || 30);
+                    const startCoins = Math.max(0, editRoomStartCoins || 0);
+                    const safeWeeks = Math.max(1, calcWeeks || 1);
+                    const safeSessions = Math.max(1, calcSessionsPerWeek || 1);
+                    const safeCols = Math.max(1, calcCollections || 1);
+                    // Monte Carlo calibrado v8: ~18 sobres por colección de 16 cartas => 90-95% del álbum descubierto
+                    const targetBudget = safeCols * 18 * packCost;
+                    const recWeeklyCoins = Math.max(15, Math.round((targetBudget - startCoins) / safeWeeks));
+                    const recCoinsPerSession = Math.max(5, Math.round(recWeeklyCoins / safeSessions));
+                    const estPacksPerStudent = Math.round((startCoins + recWeeklyCoins * safeWeeks) / packCost);
+                    const estPacksPerWeek = recWeeklyCoins / packCost;
+                    const estClassManualRedemptionsWeek = (estPacksPerWeek * 0.221 * 30 * 0.65).toFixed(1);
+
+                    return (
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Tarjeta 0: Mini-Calculadora de Economía Docente (FP Dual / ESO / Bachillerato) */}
+                      <div className="lg:col-span-2 magrana-card rounded-2xl p-5 space-y-4 border border-amber-500/25">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                                Calculadora de Economía del Aula (calibrada por simulación)
+                              </h3>
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              Ajusta tus semanas lectivas reales (descontando FP Dual, recuperaciones y semanas previas a vacaciones) para saber cuántas monedas otorgar por semana y sesión.
+                            </p>
+                          </div>
+                          {roomActiveCollections.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setCalcCollections(roomActiveCollections.length)}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              Usar colecciones activas ({roomActiveCollections.length})
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Presets de calendarios reales */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1">
+                            Calendarios tipo:
+                          </span>
+                          {[
+                            { label: 'Trimestre real (7 sem)', weeks: 7, cols: 1, sessions: 3 },
+                            { label: '2.º FP Dual · 300h fuera (16 sem)', weeks: 16, cols: 3, sessions: 3 },
+                            { label: '1.º FP Dual · 200h fuera (20 sem)', weeks: 20, cols: 3, sessions: 3 },
+                            { label: 'ESO / Bach curso real (25 sem)', weeks: 25, cols: 4, sessions: 3 },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                setCalcWeeks(preset.weeks);
+                                setCalcCollections(preset.cols);
+                                setCalcSessionsPerWeek(preset.sessions);
+                              }}
+                              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                                calcWeeks === preset.weeks && calcCollections === preset.cols
+                                  ? 'bg-amber-500/20 border-amber-500 text-amber-800 dark:text-amber-300'
+                                  : 'magrana-well text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            <span>Semanas reales en el centro</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={40}
+                              value={calcWeeks}
+                              onChange={(e) => setCalcWeeks(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-sm font-black text-slate-900 dark:text-white"
+                            />
+                          </label>
+                          <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            <span>Sesiones de clase / semana</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={10}
+                              value={calcSessionsPerWeek}
+                              onChange={(e) =>
+                                setCalcSessionsPerWeek(Math.max(1, Math.min(10, Number(e.target.value) || 1)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-sm font-black text-slate-900 dark:text-white"
+                            />
+                          </label>
+                          <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            <span>Colecciones a jugar (≈16 cartas c/u)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={12}
+                              value={calcCollections}
+                              onChange={(e) =>
+                                setCalcCollections(Math.max(1, Math.min(12, Number(e.target.value) || 1)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-sm font-black text-slate-900 dark:text-white"
+                            />
+                          </label>
+                        </div>
+
+                        {/* Resultados calculados */}
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                              Monedas / semana
+                            </div>
+                            <div className="text-xl font-black text-amber-700 dark:text-amber-300 mt-0.5">
+                              {recWeeklyCoins} 🪙
+                            </div>
+                            <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                              ≈ {estPacksPerWeek.toFixed(1)} sobres/sem
+                            </div>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                              Ritmo por sesión
+                            </div>
+                            <div className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+                              ~{recCoinsPerSession} 🪙
+                            </div>
+                            <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                              Entre Control + apps
+                            </div>
+                          </div>
+                          <div className="p-3.5 rounded-xl magrana-well">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Álbum estimado
+                            </div>
+                            <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
+                              90–95%
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              ≈ {estPacksPerStudent} sobres / alumno
+                            </div>
+                          </div>
+                          <div className="p-3.5 rounded-xl magrana-well">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Carga docente (30 alum.)
+                            </div>
+                            <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
+                              ~{estClassManualRedemptionsWeek} / sem
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              Canjes manuales esperados
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
                       {/* Tarjeta 1: Clases de Magrana Control vinculadas */}
                       <div className="magrana-card rounded-2xl p-5 space-y-3">
                         <div className="flex items-center gap-2">
@@ -3854,7 +4218,8 @@ export default function TeacherDashboard() {
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })()}

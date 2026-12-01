@@ -70,6 +70,7 @@ export interface EdukardCard {
   scope_label?: string | null;
   effect_type?: CardEffectType;
   effect_coins?: number;
+  coin_cost?: number;
   is_active: boolean;
   created_at?: string;
 }
@@ -124,6 +125,7 @@ export interface EdukardRedemption {
   status: 'pending' | 'approved' | 'rejected';
   flash_passed: boolean;
   consumed_summary: Array<{ card_id?: string; title: string; count: number }>;
+  coins_spent?: number;
   teacher_note: string | null;
   target_teacher_id?: string | null;
   scope_label?: string | null;
@@ -150,7 +152,7 @@ export const RARITY_META: Record<
     bg: 'from-slate-800/95 to-slate-900/95',
     badge: 'bg-slate-700 text-slate-200',
     glow: 'shadow-slate-900/40',
-    prob: '60%',
+    prob: '55%',
   },
   rare: {
     label: 'Rara',
@@ -166,7 +168,7 @@ export const RARITY_META: Record<
     bg: 'from-purple-950/95 to-slate-900/95',
     badge: 'bg-purple-500/20 text-purple-300 border border-purple-400/40',
     glow: 'shadow-purple-500/25',
-    prob: '11%',
+    prob: '14%',
   },
   legendary: {
     label: 'Legendaria',
@@ -174,6 +176,6 @@ export const RARITY_META: Record<
     bg: 'from-amber-950/90 via-slate-900/95 to-amber-950/80',
     badge: 'bg-amber-500/20 text-amber-300 border border-amber-400/50',
     glow: 'shadow-amber-500/30',
-    prob: '4%',
+    prob: '6%',
   },
 };
