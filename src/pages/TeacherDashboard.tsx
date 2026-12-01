@@ -104,7 +104,8 @@ export default function TeacherDashboard() {
   const [calcRecoveryWeeks, setCalcRecoveryWeeks] = useState<number>(2);
   const [calcWeeks, setCalcWeeks] = useState<number>(16);
   const [calcSessionsPerWeek, setCalcSessionsPerWeek] = useState<number>(3);
-  const [calcCollections, setCalcCollections] = useState<number>(3);
+  const [calcCollections, setCalcCollections] = useState<number>(1);
+  const [calcColsOverride, setCalcColsOverride] = useState<boolean>(false);
 
   // Modals & forms
   const [showAiModal, setShowAiModal] = useState(false);
@@ -557,6 +558,16 @@ export default function TeacherDashboard() {
       setToastMsg((prev) => (prev === msg ? null : prev));
     }, 2600);
   }, []);
+
+  useEffect(() => {
+    setCalcColsOverride(false);
+  }, [selectedRoomId]);
+
+  useEffect(() => {
+    if (!calcColsOverride && roomActiveCollections.length > 0) {
+      setCalcCollections(roomActiveCollections.length);
+    }
+  }, [calcColsOverride, roomActiveCollections.length]);
 
   useEffect(() => {
     if (!selectedRoom) return;
@@ -3880,8 +3891,29 @@ export default function TeacherDashboard() {
                   {roomSubTab === 'settings' && (() => {
                     const packCost = Math.max(5, editRoomPackCost || 30);
                     const startCoins = Math.max(0, editRoomStartCoins || 0);
+                    const activeColsCount = roomActiveCollections.length;
+                    const activeCardsCount = roomStudyCards.length;
                     const safeCols = Math.max(1, calcCollections || 1);
-                    const targetBudget = safeCols * 18 * packCost;
+
+                    const avgCardsPerCol =
+                      activeColsCount > 0 && activeCardsCount > 0
+                        ? activeCardsCount / activeColsCount
+                        : 16;
+                    const estimatedTotalCards =
+                      activeColsCount > 0 && safeCols === activeColsCount && activeCardsCount > 0
+                        ? activeCardsCount
+                        : Math.round(safeCols * avgCardsPerCol);
+                    const cardsPerPack = Math.max(1, selectedRoom.cards_per_pack || 3);
+                    // Calibrado con Monte Carlo (~1,125 sobres por carta distinta de temario con sobres de 3 cartas)
+                    const estimatedPacksNeeded = Math.max(
+                      1,
+                      Math.round(estimatedTotalCards * 1.125 * (3 / cardsPerPack))
+                    );
+                    const targetBudget = estimatedPacksNeeded * packCost;
+                    const colsInputLabel =
+                      activeColsCount > 0 && safeCols === activeColsCount && activeCardsCount > 0
+                        ? `Colecciones a jugar (${activeCardsCount} cartas reales)`
+                        : `Colecciones a jugar (≈${Math.round(avgCardsPerCol)} cartas c/u)`;
 
                     const linkedControlClasses = controlClasses.filter(
                       (c) => roomLinkedClassIds.has(c.id) || selectedRoom.magrana_class_id === c.id
@@ -3960,10 +3992,13 @@ export default function TeacherDashboard() {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                            {roomActiveCollections.length > 0 && (
+                            {roomActiveCollections.length > 0 && calcColsOverride && calcCollections !== roomActiveCollections.length && (
                               <button
                                 type="button"
-                                onClick={() => setCalcCollections(roomActiveCollections.length)}
+                                onClick={() => {
+                                  setCalcColsOverride(false);
+                                  setCalcCollections(roomActiveCollections.length);
+                                }}
                                 className="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold cursor-pointer"
                               >
                                 Usar colecciones activas ({roomActiveCollections.length})
@@ -4123,15 +4158,16 @@ export default function TeacherDashboard() {
                                   />
                                 </label>
                                 <label className="p-3 rounded-xl magrana-well space-y-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                                  <span>Colecciones a jugar (≈16 cartas c/u)</span>
+                                  <span>{colsInputLabel}</span>
                                   <input
                                     type="number"
                                     min={1}
                                     max={12}
                                     value={calcCollections}
-                                    onChange={(e) =>
-                                      setCalcCollections(Math.max(1, Math.min(12, Number(e.target.value) || 1)))
-                                    }
+                                    onChange={(e) => {
+                                      setCalcColsOverride(true);
+                                      setCalcCollections(Math.max(1, Math.min(12, Number(e.target.value) || 1)));
+                                    }}
                                     className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-sm font-black text-slate-900 dark:text-white"
                                   />
                                 </label>
@@ -4169,6 +4205,7 @@ export default function TeacherDashboard() {
                                   type="button"
                                   onClick={() => {
                                     setCalcWeeks(preset.weeks);
+                                    setCalcColsOverride(true);
                                     setCalcCollections(preset.cols);
                                     setCalcSessionsPerWeek(preset.sessions);
                                   }}
@@ -4209,15 +4246,16 @@ export default function TeacherDashboard() {
                                 />
                               </label>
                               <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                                <span>Colecciones a jugar (≈16 cartas c/u)</span>
+                                <span>{colsInputLabel}</span>
                                 <input
                                   type="number"
                                   min={1}
                                   max={12}
                                   value={calcCollections}
-                                  onChange={(e) =>
-                                    setCalcCollections(Math.max(1, Math.min(12, Number(e.target.value) || 1)))
-                                  }
+                                  onChange={(e) => {
+                                    setCalcColsOverride(true);
+                                    setCalcCollections(Math.max(1, Math.min(12, Number(e.target.value) || 1)));
+                                  }}
                                   className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-sm font-black text-slate-900 dark:text-white"
                                 />
                               </label>
