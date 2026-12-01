@@ -859,6 +859,68 @@ export default function TeacherDashboard() {
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
+  const handleApplyBalancedPrivilegeDeck = async () => {
+    if (!selectedRoomId || !user?.id) return;
+    const ok = window.confirm(
+      '¿Actualizar esta gamificación al nuevo mazo equilibrado v8?\n\n' +
+        '• Añade Silencio Estratégico, Escudo del Voluntario y Apodo Honorífico.\n' +
+        '• Actualiza los requisitos por rareza de las cartas base existentes.\n' +
+        '• Retira/desactiva las cartas antiguas disruptivas (Elegir Sitio Hoy, Elegir Pareja o Grupo).\n' +
+        '• Conserva cualquier carta personalizada que hayas creado.'
+    );
+    if (!ok) return;
+
+    const legacyRetiredTitles = new Set([
+      'elegir sitio hoy',
+      'elegir pareja o grupo',
+    ]);
+
+    // 1. Retirar o desactivar cartas antiguas disruptivas sin romper inventarios existentes
+    for (const existing of roomPrivilegeCards) {
+      if (legacyRetiredTitles.has(existing.title.trim().toLowerCase())) {
+        const hasOwnedCopies = roomInventory.some(
+          (inv) => inv.card_id === existing.id && (inv.quantity > 0 || inv.ever_owned)
+        );
+        const hasRedemptions = redemptions.some((r) => r.card_id === existing.id);
+        if (!hasOwnedCopies && !hasRedemptions) {
+          await supabase.from('edukard_cards').delete().eq('id', existing.id);
+        } else {
+          await supabase.from('edukard_cards').update({ is_active: false }).eq('id', existing.id);
+        }
+      }
+    }
+
+    // 2. Actualizar cartas base existentes o insertar las nuevas del mazo v8
+    for (const tpl of DEFAULT_PRIVILEGE_CARDS) {
+      const existing = roomPrivilegeCards.find(
+        (c) => c.title.trim().toLowerCase() === tpl.title.trim().toLowerCase()
+      );
+      if (existing) {
+        await handleUpdatePrivilegeCard(existing.id, {
+          summary: tpl.summary,
+          rarity: tpl.rarity,
+          icon: tpl.icon,
+          color: tpl.color,
+          requirement_type: tpl.requirement_type,
+          requirement_rarity: tpl.requirement_rarity,
+          requirement_count: tpl.requirement_count,
+          requirement_rarities: tpl.requirement_rarities ?? null,
+          coin_cost: tpl.coin_cost ?? 0,
+          consume_requirements: tpl.consume_requirements,
+          requires_teacher_validation: tpl.requires_teacher_validation,
+          effect_type: tpl.effect_type,
+          effect_coins: tpl.effect_coins,
+          is_active: true,
+        });
+      } else {
+        await handleAddPrivilegeFromTemplate(tpl);
+      }
+    }
+
+    await loadRoomDetail(selectedRoomId);
+    showToast('Mazo de privilegios actualizado a v8');
+  };
+
   const handleResolveRedemption = async (
     redemptionId: string,
     status: 'approved' | 'rejected',
@@ -2392,6 +2454,14 @@ export default function TeacherDashboard() {
                           Al jugarse, cada privilegio <strong>se consume junto con las cartas exigidas</strong>. Pulsa <strong>Editar</strong> en cualquier carta para cambiar su requisito, ámbito o monedas.
                         </p>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleApplyBalancedPrivilegeDeck}
+                            title="Actualiza esta gamificación existente al nuevo mazo equilibrado v8 sin borrar tus cartas personalizadas"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-extrabold cursor-pointer"
+                          >
+                            🔄 Actualizar a mazo v8
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
