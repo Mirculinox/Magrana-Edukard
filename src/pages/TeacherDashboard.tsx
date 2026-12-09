@@ -71,7 +71,14 @@ export default function TeacherDashboard() {
   const [editingTagsColId, setEditingTagsColId] = useState<string | null>(null);
   const [editingTagsValue, setEditingTagsValue] = useState('');
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'rooms' | 'collections' | 'questions' | 'explore'>('rooms');
+  const [activeTab, setActiveTab] = useState<'rooms' | 'collections' | 'questions' | 'explore'>(() => {
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'explore' || t === 'community') return 'explore';
+      if (t === 'collections' || t === 'questions') return t;
+    }
+    return 'rooms';
+  });
   const [roomSubTab, setRoomSubTab] = useState<'collections' | 'questions' | 'privileges' | 'students' | 'settings'>('collections');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
