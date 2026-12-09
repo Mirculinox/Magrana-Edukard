@@ -354,12 +354,14 @@ export default function CollectionCardsModal({
           ) : cards.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-500">Esta colección no tiene cartas todavía.</div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-6 items-stretch">
               {cards.map((card) => (
-                <div key={card.id} className="space-y-1.5">
-                  <CardVisual card={card} compact />
+                <div key={card.id} className="flex flex-col gap-2 h-full">
+                  <div className="flex-1 min-h-0">
+                    <CardVisual card={card} compact />
+                  </div>
                   {!readOnly && (
-                    <div className="flex items-center justify-center gap-1.5">
+                    <div className="relative z-10 flex items-center justify-center gap-1.5 shrink-0 pt-0.5">
                       <button
                         type="button"
                         onClick={() => startEdit(card)}
