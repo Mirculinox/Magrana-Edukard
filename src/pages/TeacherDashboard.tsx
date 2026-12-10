@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Plus, Copy, Check, Trash2, Coins, ShieldCheck,
   BookOpen, Layers, Users, ExternalLink, LogOut, Settings, UserPlus,
-  Menu, X, Moon, Sun, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
+  Menu, X, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
   ArrowLeft, ArrowRight, HelpCircle
 } from 'lucide-react';
 import { supabase } from '../utils/supabase';
@@ -264,29 +264,6 @@ export default function TeacherDashboard() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
-
-  const handleToggleDarkMode = () => {
-    const next = !isDarkMode;
-    setIsDarkMode(next);
-    if (next) {
-      document.documentElement.classList.add('dark');
-      document.body.classList.add('dark');
-      localStorage.setItem('magrana_edukard_theme', 'dark');
-      localStorage.setItem('magrana_theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.body.classList.remove('dark');
-      localStorage.setItem('magrana_edukard_theme', 'light');
-      localStorage.setItem('magrana_theme', 'light');
-    }
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'MAGRANA_THEME_CHANGE', theme: next ? 'dark' : 'light' }, '*');
-      }
-    } catch {
-      // ignore
-    }
-  };
 
   const loadBase = useCallback(async () => {
     if (!user?.id) return;
@@ -1221,14 +1198,6 @@ export default function TeacherDashboard() {
           </span>
           <button
             type="button"
-            onClick={handleToggleDarkMode}
-            className="p-2 rounded-xl bg-white/5 border border-white/10 text-gray-200 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
-            title={isDarkMode ? 'Modo Claro' : 'Modo Oscuro'}
-          >
-            {isDarkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} />}
-          </button>
-          <button
-            type="button"
             onClick={() => setIsMobileMenuOpen(true)}
             className="p-2 rounded-xl bg-white/5 border border-white/10 text-gray-200 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
             aria-label="Abrir menú de navegación"
@@ -1425,14 +1394,6 @@ export default function TeacherDashboard() {
                 <div className="text-[10px] text-slate-400 truncate">Panel Docente</div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleToggleDarkMode}
-              title={isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
-              className="p-3 rounded-2xl border bg-white/5 hover:bg-white/15 border-slate-600/80 text-slate-200 transition-all cursor-pointer shrink-0"
-            >
-              {isDarkMode ? <Sun size={17} className="text-amber-300" /> : <Moon size={17} />}
-            </button>
             <button
               type="button"
               onClick={logout}
