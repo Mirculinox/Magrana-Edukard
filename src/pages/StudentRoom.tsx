@@ -3,7 +3,9 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import confetti from 'canvas-confetti';
 import { Coins, Layers, BookOpen, PackageOpen, CheckCircle2, X, AlertTriangle, Flame } from 'lucide-react';
 import { supabase } from '../utils/supabase';
+import { computeSmartSacrifice } from '../utils/smartSacrifice';
 import CardVisual from '../components/CardVisual';
+import { StudentRoomModals } from '../components/StudentRoomModals';
 import {
   RARITY_META,
   type CardRarity,
@@ -27,64 +29,6 @@ interface DrawnCard {
   image_url?: string | null;
   new_quantity: number;
   is_new: boolean;
-}
-
-const RARITY_RANK: Record<CardRarity, number> = {
-  common: 1,
-  rare: 2,
-  epic: 3,
-  legendary: 4,
-};
-
-/**
- * Calcula una preselección automática inteligente de `needed` cartas de temario a sacrificar:
- * 1) Prioriza copias repetidas (qty > 1) preservando al menos 1 copia de cada carta mientras sea posible.
- * 2) Ordena de menor a mayor rareza (Común -> Rara -> Épica -> Legendaria) para proteger cartas valiosas.
- */
-function computeSmartSacrifice(
-  eligibleCards: Array<{ card: EdukardCard; qty: number }>,
-  needed: number
-): Record<string, number> {
-  const picked: Record<string, number> = {};
-  if (needed <= 0) return picked;
-
-  let remaining = needed;
-
-  // Pasada 1: solo excedente repetido (qty - 1), ordenando por menor rareza primero
-  const withSurplus = [...eligibleCards]
-    .filter((item) => item.qty > 1)
-    .sort((a, b) => {
-      const rDiff = (RARITY_RANK[a.card.rarity] || 4) - (RARITY_RANK[b.card.rarity] || 4);
-      if (rDiff !== 0) return rDiff;
-      return b.qty - a.qty;
-    });
-
-  for (const item of withSurplus) {
-    if (remaining <= 0) break;
-    const take = Math.min(item.qty - 1, remaining);
-    if (take > 0) {
-      picked[item.card.id] = (picked[item.card.id] || 0) + take;
-      remaining -= take;
-    }
-  }
-
-  // Pasada 2: si aún faltan, consumir últimas copias de menor a mayor rareza
-  if (remaining > 0) {
-    const byRarity = [...eligibleCards].sort(
-      (a, b) => (RARITY_RANK[a.card.rarity] || 4) - (RARITY_RANK[b.card.rarity] || 4)
-    );
-    for (const item of byRarity) {
-      if (remaining <= 0) break;
-      const already = picked[item.card.id] || 0;
-      const avail = item.qty - already;
-      if (avail <= 0) continue;
-      const take = Math.min(avail, remaining);
-      picked[item.card.id] = already + take;
-      remaining -= take;
-    }
-  }
-
-  return picked;
 }
 
 export default function StudentRoom() {
@@ -1034,267 +978,29 @@ export default function StudentRoom() {
         )}
       </main>
 
-      {/* MODAL REPASO FLASHCARD */}
-      {studyCard && (
-        <div
-          onClick={() => setStudyCard(null)}
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-lg w-full rounded-3xl bg-slate-900 border border-indigo-400/40 p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-2xl">{studyCard.icon}</span>
-                <h3 className="text-base font-black text-white">{studyCard.title}</h3>
-              </div>
-              <button type="button" onClick={() => setStudyCard(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300 bg-slate-950 p-3.5 rounded-2xl border border-white/10 leading-relaxed">
-              {studyCard.summary}
-            </p>
-            {studyCard.flash_question && (
-              <div className="space-y-2.5">
-                <p className="text-sm font-extrabold text-indigo-300">⚡ Pregunta Flash: {studyCard.flash_question}</p>
-                <div className="space-y-2">
-                  {(studyCard.flash_options || []).map((opt, idx) => {
-                    const isPicked = studyPickedOpt === idx;
-                    const isCorrect = idx === studyCard.flash_correct_index;
-                    let cls = 'bg-slate-950 border-white/15 text-slate-200 hover:border-indigo-400';
-                    if (studyPickedOpt !== null) {
-                      if (isCorrect) cls = 'bg-emerald-600/25 border-emerald-400 text-emerald-200 font-bold';
-                      else if (isPicked) cls = 'bg-red-600/25 border-red-400 text-red-200';
-                    }
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setStudyPickedOpt(idx)}
-                        className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition cursor-pointer ${cls}`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL JUGAR CARTA: PASO 1 (VALIDAR/CAMBIAR SACRIFICIO) -> PASO 2 (PREGUNTA FLASH DE ALTO RIESGO) */}
-      {playingCard && (
-        <div
-          onClick={() => !isPlaying && setPlayingCard(null)}
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-amber-400/50 p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black text-amber-300">
-                🔥 Jugar «{playingCard.title}»
-              </h3>
-              <button
-                type="button"
-                disabled={isPlaying}
-                onClick={() => setPlayingCard(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {(playingCard.coin_cost || 0) > 0 && (
-              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-bold flex items-center justify-between gap-2">
-                <span>🪙 Coste adicional en monedas al activar:</span>
-                <span className="px-2 py-0.5 rounded-lg bg-amber-500/25 text-amber-300 font-black">
-                  {playingCard.coin_cost} 🪙
-                </span>
-              </div>
-            )}
-
-            {playStep === 'sacrifice' && (
-              <div className="space-y-3">
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 space-y-1">
-                  <div className="font-extrabold flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>
-                      Paso 1 · Valida las {totalSacrificeNeeded} cartas a sacrificar
-                      {playingCard.scope_label ? ` (${playingCard.scope_label})` : ''}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-100/80">
-                    Hemos preseleccionado automáticamente tus repetidas y cartas de menor rareza para proteger las Legendarias. Puedes ajustar la selección si prefieres sacrificar otras.
-                  </p>
-                </div>
-
-                {isRarityMixPlay ? (
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
-                    {(['common', 'rare', 'epic', 'legendary'] as CardRarity[])
-                      .filter((r) => requiredMixMap[r] > 0)
-                      .map((r) => {
-                        const done = selectedByRarity[r] === requiredMixMap[r];
-                        return (
-                          <span
-                            key={r}
-                            className={`px-2.5 py-1 rounded-lg border ${
-                              done
-                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                            }`}
-                          >
-                            {RARITY_META[r].label}: {selectedByRarity[r]}/{requiredMixMap[r]}
-                          </span>
-                        );
-                      })}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between text-xs font-extrabold">
-                    <span className="text-slate-300">Cartas seleccionadas:</span>
-                    <span className={isSacrificeComplete ? 'text-emerald-400' : 'text-amber-400'}>
-                      {selectedSacrificeTotal} / {totalSacrificeNeeded}
-                    </span>
-                  </div>
-                )}
-
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  {eligibleForCurrentPlay.map(({ card: sc, qty }) => {
-                    const picked = sacrificeSelection[sc.id] || 0;
-                    const canAddMore = isRarityMixPlay
-                      ? picked < qty && selectedByRarity[sc.rarity] < requiredMixMap[sc.rarity]
-                      : picked < qty && selectedSacrificeTotal < totalSacrificeNeeded;
-                    return (
-                      <div
-                        key={sc.id}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
-                          picked > 0
-                            ? 'bg-amber-500/15 border-amber-400/50'
-                            : 'bg-slate-950/70 border-white/10'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-lg shrink-0">{sc.icon}</span>
-                          <div className="min-w-0">
-                            <div className="font-bold text-white truncate">{sc.title}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[sc.rarity].badge}`}>
-                                {RARITY_META[sc.rarity].label}
-                              </span>
-                              <span className="text-[10px] text-slate-400">Tienes x{qty}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={picked <= 0}
-                            onClick={() =>
-                              setSacrificeSelection((prev) => ({
-                                ...prev,
-                                [sc.id]: Math.max(0, (prev[sc.id] || 0) - 1),
-                              }))
-                            }
-                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-white font-black cursor-pointer"
-                          >
-                            −
-                          </button>
-                          <span className="w-6 text-center font-mono font-black text-amber-300">{picked}</span>
-                          <button
-                            type="button"
-                            disabled={!canAddMore}
-                            onClick={() =>
-                              setSacrificeSelection((prev) => ({
-                                ...prev,
-                                [sc.id]: Math.min(qty, (prev[sc.id] || 0) + 1),
-                              }))
-                            }
-                            className="w-7 h-7 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-slate-950 font-black cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={!isSacrificeComplete}
-                  onClick={() => setPlayStep(playFlashBankQuestion || playFlashCard ? 'flash' : 'confirm')}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm cursor-pointer"
-                >
-                  {playFlashBankQuestion || playFlashCard
-                    ? 'Validar selección y pasar a Pregunta Flash →'
-                    : 'Validar selección y continuar →'}
-                </button>
-              </div>
-            )}
-
-            {playStep === 'flash' && (playFlashBankQuestion || playFlashCard) && (
-              <div className="space-y-3">
-                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <div>
-                    <strong>¡Atención! Solo tienes 1 intento:</strong> si aciertas, se activa «{playingCard.title}».{' '}
-                    <strong>Si fallas, esta carta de privilegio se destruirá sin hacer efecto</strong> (tus cartas de temario seleccionadas NO se perderán).
-                  </div>
-                </div>
-
-                <p className="text-xs font-bold text-slate-400">
-                  {playFlashBankQuestion
-                    ? '⚡ Pregunta Flash del banco activo:'
-                    : `Pregunta Flash de tu álbum (${playFlashCard?.title}):`}
-                </p>
-                <p className="text-sm font-extrabold text-white">
-                  {playFlashBankQuestion ? playFlashBankQuestion.question : playFlashCard?.flash_question}
-                </p>
-                <div className="space-y-2">
-                  {(playFlashBankQuestion
-                    ? playFlashBankQuestion.options
-                    : playFlashCard?.flash_options || []
-                  ).map((opt, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={isPlaying}
-                      onClick={() => executePlayCardRpc(idx)}
-                      className="w-full text-left px-3.5 py-3 rounded-xl border bg-slate-950 border-white/15 text-slate-100 hover:border-amber-400 hover:bg-amber-500/10 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {playStep === 'confirm' && (
-              <div className="space-y-3">
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-                  ⚠️ Al confirmar, <strong>«{playingCard.title}»</strong>
-                  {totalSacrificeNeeded > 0 ? ' y las cartas seleccionadas se destruirán' : ' se destruirá'} de tu inventario
-                  {(playingCard.coin_cost || 0) > 0 ? ` y se descontarán ${playingCard.coin_cost} 🪙 de tu saldo` : ''}.
-                </div>
-                <button
-                  type="button"
-                  disabled={isPlaying}
-                  onClick={() => executePlayCardRpc(null)}
-                  className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{isPlaying ? 'Activando...' : 'Confirmar y jugar carta'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <StudentRoomModals
+        studyCard={studyCard}
+        setStudyCard={setStudyCard}
+        studyPickedOpt={studyPickedOpt}
+        setStudyPickedOpt={setStudyPickedOpt}
+        playingCard={playingCard}
+        setPlayingCard={setPlayingCard}
+        isPlaying={isPlaying}
+        playStep={playStep}
+        setPlayStep={setPlayStep}
+        totalSacrificeNeeded={totalSacrificeNeeded}
+        isRarityMixPlay={isRarityMixPlay}
+        requiredMixMap={requiredMixMap}
+        selectedByRarity={selectedByRarity}
+        isSacrificeComplete={isSacrificeComplete}
+        selectedSacrificeTotal={selectedSacrificeTotal}
+        eligibleForCurrentPlay={eligibleForCurrentPlay}
+        sacrificeSelection={sacrificeSelection}
+        setSacrificeSelection={setSacrificeSelection}
+        playFlashBankQuestion={playFlashBankQuestion}
+        playFlashCard={playFlashCard}
+        executePlayCardRpc={executePlayCardRpc}
+      />
     </div>
   );
 }
