@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Flame, Lock, Play } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import { type CardRarity, type EdukardCard } from '../types/edukard';
+import { getRarityLabelKey } from '../i18n/messages';
 import CardArtwork from './CardArtwork';
 
 interface CardVisualProps {
@@ -109,7 +111,9 @@ export default function CardVisual({
   onPlayClick,
   compact = false,
 }: CardVisualProps) {
+  const { t } = useMagranaI18n();
   const theme = TCG_THEMES[card.rarity] || TCG_THEMES.common;
+  const rarityLabel = t(getRarityLabelKey(card.rarity), undefined, theme.label).toUpperCase();
   const isLockedInAlbum = quantity === 0 && !everOwned;
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovering: false });
 
@@ -188,7 +192,7 @@ export default function CardVisual({
             className={`font-black leading-snug break-words min-w-0 ${
               compact ? 'text-[11px]' : 'text-xs sm:text-[13px]'
             }`}
-            title={isLockedInAlbum ? 'Carta sin descubrir' : card.title}
+            title={isLockedInAlbum ? t('card.undiscoveredTitle') : card.title}
           >
             {isLockedInAlbum ? '???' : card.title}
           </h4>
@@ -257,7 +261,7 @@ export default function CardVisual({
           {/* Etiqueta ¡NUEVA! */}
           {isNew && (
             <span className="absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black uppercase tracking-wider shadow animate-pulse">
-              ¡NUEVA!
+              {t('card.newBadge')}
             </span>
           )}
 
@@ -286,10 +290,10 @@ export default function CardVisual({
             className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider truncate"
           >
             {card.kind === 'study'
-              ? '📚 TEMARIO'
+              ? t('card.kindStudy')
               : card.scope_label
               ? `⭐ ${card.scope_label}`
-              : '⭐ PRIVILEGIO'}
+              : t('card.kindPrivilege')}
           </span>
           <span
             className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest shrink-0"
@@ -299,7 +303,7 @@ export default function CardVisual({
               className="w-2 h-2 rounded-full inline-block"
               style={{ backgroundColor: theme.gemColor, boxShadow: `0 0 6px ${theme.gemColor}` }}
             />
-            {theme.label}
+            {rarityLabel}
           </span>
         </div>
 
@@ -315,7 +319,7 @@ export default function CardVisual({
             } ${theme.isDark ? 'font-medium' : 'font-serif'}`}
           >
             {isLockedInAlbum
-              ? 'Abre sobres para descubrir esta carta y añadirla a tu colección.'
+              ? t('card.lockedDesc')
               : card.summary}
           </p>
 
@@ -351,18 +355,18 @@ export default function CardVisual({
               }`}
             >
               {canPlay ? <Play className="w-3 h-3 fill-current" /> : <Lock className="w-3 h-3" />}
-              <span>{canPlay ? 'Jugar Carta' : 'Bloqueada'}</span>
+              <span>{canPlay ? t('card.playBtn') : t('card.lockedBtn')}</span>
             </button>
           ) : (
             <div className="flex items-center justify-between text-[9px] font-bold px-0.5 opacity-80">
               <span style={{ color: theme.subTextColor }}>
                 {isLockedInAlbum
-                  ? 'Sin descubrir'
+                  ? t('card.statusUndiscovered')
                   : quantity === 0 && everOwned
-                  ? '✓ En álbum'
+                  ? t('card.statusInAlbum')
                   : card.kind === 'study'
-                  ? 'Carta de colección'
-                  : 'Carta de efecto'}
+                  ? t('card.statusCollection')
+                  : t('card.statusEffect')}
               </span>
               {theme.isLegendary && !isLockedInAlbum && (
                 <span className="text-[11px] text-amber-400 leading-none">✦</span>

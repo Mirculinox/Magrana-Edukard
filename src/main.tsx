@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { MagranaI18nProvider, normalizeLocale, useMagranaI18n, type MagranaLocale } from '@magrana/ui';
 import App from './App';
+import { EDUKARD_MESSAGES } from './i18n/messages';
 import './index.css';
 
 function EdukardLocaleSync() {
@@ -38,7 +39,7 @@ const notifyParentLocale = (locale: MagranaLocale) => {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <MagranaI18nProvider onLocaleChange={notifyParentLocale}>
+    <MagranaI18nProvider appMessages={EDUKARD_MESSAGES} onLocaleChange={notifyParentLocale}>
       <EdukardLocaleSync />
       <App />
     </MagranaI18nProvider>

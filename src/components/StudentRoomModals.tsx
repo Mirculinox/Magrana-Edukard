@@ -1,11 +1,13 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Flame, X } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import {
   RARITY_META,
   type CardRarity,
   type EdukardCard,
   type EdukardQuestion,
 } from '../types/edukard';
+import { getRarityLabelKey } from '../i18n/messages';
 
 export interface StudentRoomModalsProps {
   // Study flashcard modal
@@ -56,6 +58,7 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
   playFlashCard,
   executePlayCardRpc,
 }) => {
+  const { t } = useMagranaI18n();
   return (
     <>
       {/* MODAL REPASO FLASHCARD */}
@@ -87,7 +90,7 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
             {studyCard.flash_question && (
               <div className="space-y-2.5">
                 <p className="text-sm font-extrabold text-indigo-300">
-                  ⚡ Pregunta Flash: {studyCard.flash_question}
+                  {t('modal.flashQuestionLabel', { question: studyCard.flash_question })}
                 </p>
                 <div className="space-y-2">
                   {(studyCard.flash_options || []).map((opt, idx) => {
@@ -128,7 +131,7 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-black text-amber-300">
-                🔥 Jugar «{playingCard.title}»
+                {t('modal.playCardTitle', { title: playingCard.title })}
               </h3>
               <button
                 type="button"
@@ -142,7 +145,7 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
 
             {(playingCard.coin_cost || 0) > 0 && (
               <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-bold flex items-center justify-between gap-2">
-                <span>🪙 Coste adicional en monedas al activar:</span>
+                <span>{t('modal.extraCoinCost')}</span>
                 <span className="px-2 py-0.5 rounded-lg bg-amber-500/25 text-amber-300 font-black">
                   {playingCard.coin_cost} 🪙
                 </span>
@@ -155,12 +158,14 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                   <div className="font-extrabold flex items-center gap-1.5">
                     <Flame className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>
-                      Paso 1 · Valida las {totalSacrificeNeeded} cartas a sacrificar
-                      {playingCard.scope_label ? ` (${playingCard.scope_label})` : ''}
+                      {t('modal.step1Title', {
+                        count: totalSacrificeNeeded,
+                        scope: playingCard.scope_label ? ` (${playingCard.scope_label})` : '',
+                      })}
                     </span>
                   </div>
                   <p className="text-[11px] text-amber-100/80">
-                    Hemos preseleccionado automáticamente tus repetidas y cartas de menor rareza para proteger las Legendarias. Puedes ajustar la selección si prefieres sacrificar otras.
+                    {t('modal.step1Desc')}
                   </p>
                 </div>
 
@@ -179,14 +184,14 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                                 : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
                             }`}
                           >
-                            {RARITY_META[r].label}: {selectedByRarity[r]}/{requiredMixMap[r]}
+                            {t(getRarityLabelKey(r), undefined, RARITY_META[r].label)}: {selectedByRarity[r]}/{requiredMixMap[r]}
                           </span>
                         );
                       })}
                   </div>
                 ) : (
                   <div className="flex items-center justify-between text-xs font-extrabold">
-                    <span className="text-slate-300">Cartas seleccionadas:</span>
+                    <span className="text-slate-300">{t('modal.selectedCardsLabel')}</span>
                     <span className={isSacrificeComplete ? 'text-emerald-400' : 'text-amber-400'}>
                       {selectedSacrificeTotal} / {totalSacrificeNeeded}
                     </span>
@@ -214,9 +219,9 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                             <div className="font-bold text-white truncate">{sc.title}</div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[sc.rarity].badge}`}>
-                                {RARITY_META[sc.rarity].label}
+                                {t(getRarityLabelKey(sc.rarity), undefined, RARITY_META[sc.rarity].label)}
                               </span>
-                              <span className="text-[10px] text-slate-400">Tienes x{qty}</span>
+                              <span className="text-[10px] text-slate-400">{t('modal.youHaveQty', { qty })}</span>
                             </div>
                           </div>
                         </div>
@@ -261,8 +266,8 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                   className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 disabled:opacity-40 text-slate-950 font-black text-sm cursor-pointer"
                 >
                   {playFlashBankQuestion || playFlashCard
-                    ? 'Validar selección y pasar a Pregunta Flash →'
-                    : 'Validar selección y continuar →'}
+                    ? t('modal.validateAndFlashBtn')
+                    : t('modal.validateAndContinueBtn')}
                 </button>
               </div>
             )}
@@ -272,15 +277,17 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                 <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <strong>¡Atención! Solo tienes 1 intento:</strong> si aciertas, se activa «{playingCard.title}».{' '}
-                    <strong>Si fallas, esta carta de privilegio se destruirá sin hacer efecto</strong> (tus cartas de temario seleccionadas NO se perderán).
+                    <strong>{t('modal.flashWarningBold1')}</strong>{' '}
+                    {t('modal.flashWarningMid', { title: playingCard.title })}{' '}
+                    <strong>{t('modal.flashWarningBold2')}</strong>{' '}
+                    {t('modal.flashWarningEnd')}
                   </div>
                 </div>
 
                 <p className="text-xs font-bold text-slate-400">
                   {playFlashBankQuestion
-                    ? '⚡ Pregunta Flash del banco activo:'
-                    : `Pregunta Flash de tu álbum (${playFlashCard?.title}):`}
+                    ? t('modal.flashBankLabel')
+                    : t('modal.flashAlbumLabel', { title: playFlashCard?.title || '' })}
                 </p>
                 <p className="text-sm font-extrabold text-white">
                   {playFlashBankQuestion ? playFlashBankQuestion.question : playFlashCard?.flash_question}
@@ -307,9 +314,12 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
             {playStep === 'confirm' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-                  ⚠️ Al confirmar, <strong>«{playingCard.title}»</strong>
-                  {totalSacrificeNeeded > 0 ? ' y las cartas seleccionadas se destruirán' : ' se destruirá'} de tu inventario
-                  {(playingCard.coin_cost || 0) > 0 ? ` y se descontarán ${playingCard.coin_cost} 🪙 de tu saldo` : ''}.
+                  {t('modal.confirmPrefix')} <strong>«{playingCard.title}»</strong>{' '}
+                  {totalSacrificeNeeded > 0 ? t('modal.confirmWithSacrifice') : t('modal.confirmSingleCard')}
+                  {(playingCard.coin_cost || 0) > 0
+                    ? t('modal.confirmCoinsSuffix', { cost: playingCard.coin_cost || 0 })
+                    : ''}
+                  .
                 </div>
                 <button
                   type="button"
@@ -318,7 +328,7 @@ export const StudentRoomModals: React.FC<StudentRoomModalsProps> = ({
                   className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{isPlaying ? 'Activando...' : 'Confirmar y jugar carta'}</span>
+                  <span>{isPlaying ? t('modal.confirmActivatingBtn') : t('modal.confirmPlayBtn')}</span>
                 </button>
               </div>
             )}
