@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, Coins, Copy, Link2, Settings, Trash2, UserPlus } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import { EdukardEconomyCalculatorCard } from './EdukardEconomyCalculatorCard';
 import type { ControlClassInfo, ControlCourse } from '../utils/calendarEconomy';
 import type { EdukardCard, EdukardCollection, EdukardRoom } from '../types/edukard';
@@ -127,6 +128,8 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
   handleDeleteRoom,
   showToast,
 }) => {
+  const { t } = useMagranaI18n();
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* Tarjeta 0: Calculadora de Economía del Aula (sincronizada con horario y festivos de Magrana Control) */}
@@ -164,15 +167,15 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
         <div className="flex items-center gap-2">
           <Link2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           <h3 className="text-sm font-black text-slate-900 dark:text-white">
-            Clases de Magrana Control vinculadas
+            {t('settings.classesTitle')}
           </h3>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Activa qué clases participan en esta gamificación. Los alumnos de esas clases entrarán directamente desde su portal.
+          {t('settings.classesDesc')}
         </p>
         {controlClasses.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400 p-3 rounded-xl magrana-well">
-            No se han encontrado clases en Magrana Control todavía. Crea una clase en Magrana Control y aparecerá aquí.
+            {t('settings.classesEmpty')}
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -208,26 +211,26 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
           await handleUpdateRoom(selectedRoom.id, {
             reward_rules: draftRewards,
           });
-          showToast('Recompensas automáticas guardadas');
+          showToast(t('settings.rewardsSavedToast'));
         }}
         className="magrana-card rounded-2xl p-5 space-y-3"
       >
         <div className="flex items-center gap-2">
           <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           <h3 className="text-sm font-black text-slate-900 dark:text-white">
-            Monedas automáticas por apps de Magrana
+            {t('settings.rewardsTitle')}
           </h3>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          En Actimagen y Exámenes se entrega en proporción a la nota (ej. con 20 🪙 máx. y un 5/10, recibe 10 🪙).
+          {t('settings.rewardsDesc')}
         </p>
         <div className="grid grid-cols-2 gap-2.5">
           {(
             [
-              ['actimagen', 'Actimagen (máx. con 10)'],
-              ['examenes', 'Exámenes (máx. con 10)'],
-              ['colab', 'Magrana Colab'],
-              ['control_positive', 'Positivo en Control'],
+              ['actimagen', t('settings.rewardActimagen')],
+              ['examenes', t('settings.rewardExamenes')],
+              ['colab', t('settings.rewardColab')],
+              ['control_positive', t('settings.rewardControlPositive')],
             ] as const
           ).map(([key, label]) => (
             <label
@@ -259,7 +262,7 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
             type="submit"
             className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
           >
-            Guardar recompensas
+            {t('settings.rewardsSaveBtn')}
           </button>
         </div>
       </form>
@@ -275,20 +278,20 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
             starting_coins: Math.max(0, editRoomStartCoins),
             require_flash_on_play: editRoomRequireFlash,
           });
-          showToast('Ajustes generales guardados');
+          showToast(t('settings.generalSavedToast'));
         }}
         className="magrana-card rounded-2xl p-5 space-y-3"
       >
         <div className="flex items-center gap-2">
           <Settings className="w-4 h-4 text-slate-500 dark:text-slate-400" />
           <h3 className="text-sm font-black text-slate-900 dark:text-white">
-            Ajustes del sobre y Pregunta Flash
+            {t('settings.generalTitle')}
           </h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-              Nombre
+              {t('settings.generalName')}
             </label>
             <input
               type="text"
@@ -300,13 +303,13 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
           </div>
           <div>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-              Etiqueta / curso
+              {t('settings.generalSubject')}
             </label>
             <input
               type="text"
               value={editRoomSubject}
               onChange={(e) => setEditRoomSubject(e.target.value)}
-              placeholder="Ej. 4º ESO"
+              placeholder={t('settings.generalSubjectPlaceholder')}
               className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
             />
           </div>
@@ -314,7 +317,7 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-              Coste del sobre (🪙)
+              {t('settings.generalPackCost')}
             </label>
             <input
               type="number"
@@ -326,7 +329,7 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
           </div>
           <div>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-              Monedas iniciales (🪙)
+              {t('settings.generalStartCoins')}
             </label>
             <input
               type="number"
@@ -344,14 +347,14 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
             onChange={(e) => setEditRoomRequireFlash(e.target.checked)}
             className="w-4 h-4 accent-amber-600"
           />
-          <span>Exigir Pregunta Flash al jugar privilegios</span>
+          <span>{t('settings.generalRequireFlash')}</span>
         </label>
         <div className="flex justify-end">
           <button
             type="submit"
             className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
           >
-            Guardar ajustes
+            {t('settings.generalSaveBtn')}
           </button>
         </div>
       </form>
@@ -362,17 +365,19 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-fuchsia-600 dark:text-fuchsia-400" />
             <h3 className="text-sm font-black text-slate-900 dark:text-white">
-              Co-editores ({collaborators.filter((c) => c.status === 'accepted').length})
+              {t('settings.coeditorsTitle', {
+                count: collaborators.filter((c) => c.status === 'accepted').length,
+              })}
             </h3>
           </div>
           {myUserCode && (
             <button
               type="button"
               onClick={copyMyUserCode}
-              title="Comparte este código para que otro docente te invite"
+              title={t('settings.coeditorsCodeTitle')}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/15 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition"
             >
-              <span className="text-slate-500 dark:text-slate-400">Tu código:</span>
+              <span className="text-slate-500 dark:text-slate-400">{t('settings.coeditorsYourCode')}</span>
               <span className="font-mono font-black text-amber-700 dark:text-amber-300">
                 {myUserCode}
               </span>
@@ -385,8 +390,9 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
           )}
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Invita a otro docente con su código{' '}
-          <span className="font-mono font-bold text-amber-700 dark:text-amber-300">MGR-XXXXXX</span>. Le llegará a su Bandeja Central de Magrana.
+          {t('settings.coeditorsDescPrefix')}{' '}
+          <span className="font-mono font-bold text-amber-700 dark:text-amber-300">MGR-XXXXXX</span>
+          {t('settings.coeditorsDescSuffix')}
         </p>
         <form onSubmit={handleInviteCollaborator} className="flex gap-2">
           <input
@@ -401,7 +407,7 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
             disabled={inviting || !inviteCodeInput.trim()}
             className="px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer shrink-0"
           >
-            {inviting ? 'Enviando...' : 'Invitar'}
+            {inviting ? t('settings.coeditorsInviting') : t('settings.coeditorsInviteBtn')}
           </button>
         </form>
         {inviteStatusMsg && (
@@ -435,17 +441,17 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
                     }`}
                   >
                     {c.status === 'accepted'
-                      ? '✓ Activo'
+                      ? t('settings.coeditorsStatusActive')
                       : c.status === 'rejected'
-                      ? '✕ Rechazada'
-                      : '⏳ Pendiente'}
+                      ? t('settings.coeditorsStatusRejected')
+                      : t('settings.coeditorsStatusPending')}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveCollaborator(c.id)}
                     className="text-rose-600 dark:text-rose-400 hover:underline font-bold cursor-pointer"
                   >
-                    Quitar
+                    {t('settings.coeditorsRemoveBtn')}
                   </button>
                 </div>
               </div>
@@ -457,24 +463,24 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
       {/* Acceso libre opcional (solo si no se vincula a Magrana Control) */}
       <details className="lg:col-span-2 magrana-card rounded-2xl p-4 text-xs">
         <summary className="font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none flex items-center justify-between gap-2">
-          <span>🔗 Acceso libre sin clase de Magrana Control (opcional)</span>
+          <span>{t('settings.freeAccessSummary')}</span>
           <span className="text-[11px] font-mono text-slate-400">{selectedRoom.code}</span>
         </summary>
         <div className="pt-3 mt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-between gap-3">
           <p className="text-slate-500 dark:text-slate-400 max-w-xl">
-            Si ya vinculaste tu clase de Magrana Control arriba, tus alumnos entran automáticamente desde su portal. Usa este enlace solo si quieres dar acceso directo sin clase.
+            {t('settings.freeAccessDesc')}
           </p>
           <button
             type="button"
             onClick={() => {
               const url = `${window.location.origin}/play/${selectedRoom.code}`;
               navigator.clipboard.writeText(url);
-              showToast(`Enlace directo copiado (${selectedRoom.code})`);
+              showToast(t('settings.freeAccessCopiedToast', { code: selectedRoom.code }));
             }}
             className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/15 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Copy className="w-3.5 h-3.5" />
-            <span>Copiar enlace ({selectedRoom.code})</span>
+            <span>{t('settings.freeAccessCopyBtn', { code: selectedRoom.code })}</span>
           </button>
         </div>
       </details>
@@ -484,10 +490,10 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
         <div className="lg:col-span-2 rounded-2xl p-4 bg-rose-500/5 border border-rose-500/25 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-black text-rose-700 dark:text-rose-400">
-              Eliminar gamificación
+              {t('settings.dangerTitle')}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Se eliminará esta gamificación y los inventarios asociados (tus colecciones de temario se conservan).
+              {t('settings.dangerDesc')}
             </p>
           </div>
           <button
@@ -496,7 +502,7 @@ export const EdukardRoomSettingsTab: React.FC<EdukardRoomSettingsTabProps> = ({
             className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Eliminar gamificación</span>
+            <span>{t('settings.dangerBtn')}</span>
           </button>
         </div>
       )}

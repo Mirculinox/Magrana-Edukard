@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { HelpCircle, X } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 
 export interface HelpGuideItem {
   label: string;
@@ -24,6 +25,7 @@ export const HelpGuideButton: React.FC<HelpGuideButtonProps> = ({
   align = 'right',
   label,
 }) => {
+  const { t } = useMagranaI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -50,8 +52,8 @@ export const HelpGuideButton: React.FC<HelpGuideButtonProps> = ({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        title={`Ayuda: ${title}`}
-        aria-label={`Ayuda: ${title}`}
+        title={t('help.buttonTitle', { title })}
+        aria-label={t('help.buttonTitle', { title })}
         aria-expanded={open}
         className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border transition-colors cursor-pointer text-xs font-bold ${
           open
@@ -85,7 +87,7 @@ export const HelpGuideButton: React.FC<HelpGuideButtonProps> = ({
               type="button"
               onClick={() => setOpen(false)}
               className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Cerrar ayuda"
+              aria-label={t('help.closeAria')}
             >
               <X size={15} />
             </button>

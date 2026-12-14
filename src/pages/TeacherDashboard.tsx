@@ -6,8 +6,10 @@ import {
   Menu, X, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
   ArrowLeft, ArrowRight, HelpCircle
 } from 'lucide-react';
+import { LanguageSelector, useMagranaI18n } from '@magrana/ui';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
+import { getRarityLabelKey } from '../i18n/messages';
 import AiCollectionModal from '../components/AiCollectionModal';
 import CollectionCardsModal from '../components/CollectionCardsModal';
 import QuestionBankManager from '../components/QuestionBankManager';
@@ -42,6 +44,7 @@ import {
 
 export default function TeacherDashboard() {
   const { user, logout } = useAuth();
+  const { t } = useMagranaI18n();
   const [rooms, setRooms] = useState<EdukardRoom[]>([]);
   const [roomSummaries, setRoomSummaries] = useState<
     Record<
@@ -564,36 +567,47 @@ export default function TeacherDashboard() {
     const coinCost = Math.max(0, Number(card.coin_cost) || 0);
     const withCoins = (base: string, isNone = false) => {
       if (coinCost <= 0) return base;
-      return isNone ? `Coste: ${coinCost} 🪙 (y destruye esta carta)` : `${base} + ${coinCost} 🪙`;
+      return isNone
+        ? t('teacher.req.costOnly', { cost: coinCost })
+        : t('teacher.req.withCoins', { base, cost: coinCost });
     };
 
-    if (card.requirement_type === 'none') return withCoins('Solo consume esta carta', true);
+    if (card.requirement_type === 'none') return withCoins(t('teacher.req.onlyCard'), true);
     if (card.requirement_type === 'rarity_mix' && card.requirement_rarities) {
       const parts = (['common', 'rare', 'epic', 'legendary'] as CardRarity[])
         .map((r) => {
           const n = Math.max(0, Number(card.requirement_rarities?.[r]) || 0);
           if (n <= 0) return null;
-          return `${n} ${RARITY_META[r].label}${n > 1 ? 's' : ''}`;
+          return `${n} ${t(getRarityLabelKey(r, n > 1))}`;
         })
         .filter(Boolean);
-      if (parts.length === 0) return withCoins('Solo consume esta carta', true);
-      return withCoins(`Sacrifica ${parts.join(' + ')} de temario`);
+      if (parts.length === 0) return withCoins(t('teacher.req.onlyCard'), true);
+      return withCoins(t('teacher.req.sacrificeMix', { parts: parts.join(' + ') }));
     }
     if (card.requirement_type === 'collection_count') {
-      return withCoins(`Sacrifica ${card.requirement_count} ${card.requirement_count === 1 ? 'carta' : 'cartas'} de temario`);
+      return withCoins(
+        card.requirement_count === 1
+          ? t('teacher.req.sacrificeCountOne')
+          : t('teacher.req.sacrificeCountMany', { count: card.requirement_count })
+      );
     }
     if (card.requirement_type === 'rarity_count') {
-      const rLabel = RARITY_META[card.requirement_rarity || 'rare'].label.toLowerCase();
-      return withCoins(`Sacrifica ${card.requirement_count} ${rLabel}${card.requirement_count > 1 ? 's' : ''}`);
+      const rLabel = t(getRarityLabelKey(card.requirement_rarity || 'rare', card.requirement_count > 1)).toLowerCase();
+      return withCoins(t('teacher.req.sacrificeRarity', { count: card.requirement_count, rarity: rLabel }));
     }
     if (card.requirement_type === 'specific_card_copies') {
       const target = roomStudyCards.find((sc) => sc.id === card.requirement_card_id);
-      return withCoins(`Sacrifica x${card.requirement_count} «${target?.title || 'carta concreta'}»`);
+      return withCoins(
+        t('teacher.req.specificCard', {
+          count: card.requirement_count,
+          title: target?.title || t('teacher.req.specificCardFallback'),
+        })
+      );
     }
     if (card.requirement_type === 'same_card_copies') {
-      return withCoins(`Requiere x${card.requirement_count} copias de esta carta`);
+      return withCoins(t('teacher.req.sameCardCopies', { count: card.requirement_count }));
     }
-    return withCoins('Solo consume esta carta', true);
+    return withCoins(t('teacher.req.onlyCard'), true);
   };
 
   const handleToggleQuestionBankInRoom = async (bankId: string) => {
@@ -609,7 +623,7 @@ export default function TeacherDashboard() {
         .from('edukard_room_question_banks')
         .insert({ room_id: selectedRoomId, bank_id: bankId });
       if (error) {
-        alert(error.message || 'No se pudo vincular el banco. Comprueba que SQL v5 esté ejecutado.');
+        alert(error.message || t('teacher.alert.linkBankError'));
         return;
       }
     }
@@ -634,7 +648,7 @@ export default function TeacherDashboard() {
       .single();
 
     if (error || !created) {
-      alert(error?.message || 'Error al crear la sala');
+      alert(error?.message || t('teacher.alert.createRoomError'));
       return;
     }
 
@@ -692,10 +706,10 @@ export default function TeacherDashboard() {
 
   const handleDeleteRoom = async (room: EdukardRoom) => {
     if (room.teacher_id !== user?.id) {
-      alert('Solo el docente creador puede eliminar la gamificación.');
+      alert(t('teacher.alert.onlyCreatorDelete'));
       return;
     }
-    if (!window.confirm(`¿Eliminar definitivamente la gamificación «${room.title}» y todo el inventario de alumnos asociado?`)) {
+    if (!window.confirm(t('teacher.confirm.deleteRoom', { title: room.title }))) {
       return;
     }
     await supabase.from('edukard_rooms').delete().eq('id', room.id);
@@ -745,7 +759,7 @@ export default function TeacherDashboard() {
       const { coin_cost: _cc, ...fallbackPatch } = patch;
       await supabase.from('edukard_cards').update(fallbackPatch).eq('id', cardId);
       if ((patch.coin_cost || 0) > 0) {
-        alert('El resto de cambios se guardaron, pero para usar "Coste en monedas" ejecuta antes SQL v8 en Supabase.');
+        alert(t('teacher.alert.coinCostSqlV8'));
       }
     }
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
@@ -825,8 +839,8 @@ export default function TeacherDashboard() {
       summary:
         newPrivSummary.trim() ||
         (isCoins
-          ? `Recibe ${newPrivEffectCoins} monedas al instante al superar la pregunta flash.`
-          : 'Efecto personalizado definido por el docente.'),
+          ? t('teacher.defaultSummaryCoins', { coins: newPrivEffectCoins })
+          : t('teacher.defaultSummaryManual')),
       rarity: newPrivRarity,
       icon: newPrivIcon.trim() || (isCoins ? '🪙' : '⭐'),
       image_url: newPrivImageUrl.trim() || null,
@@ -887,20 +901,14 @@ export default function TeacherDashboard() {
   };
 
   const handleDeletePrivilegeCard = async (cardId: string) => {
-    if (!window.confirm('¿Eliminar esta carta de privilegio de la gamificación?')) return;
+    if (!window.confirm(t('teacher.confirm.deletePrivilege'))) return;
     await supabase.from('edukard_cards').delete().eq('id', cardId);
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
   const handleApplyBalancedPrivilegeDeck = async () => {
     if (!selectedRoomId || !user?.id) return;
-    const ok = window.confirm(
-      '¿Actualizar esta gamificación al nuevo mazo equilibrado v8?\n\n' +
-        '• Añade Silencio Estratégico, Escudo del Voluntario y Apodo Honorífico.\n' +
-        '• Actualiza los requisitos por rareza de las cartas base existentes.\n' +
-        '• Retira/desactiva las cartas antiguas disruptivas (Elegir Sitio Hoy, Elegir Pareja o Grupo).\n' +
-        '• Conserva cualquier carta personalizada que hayas creado.'
-    );
+    const ok = window.confirm(t('teacher.confirm.updateDeckV8'));
     if (!ok) return;
 
     const legacyRetiredTitles = new Set([
@@ -951,7 +959,7 @@ export default function TeacherDashboard() {
     }
 
     await loadRoomDetail(selectedRoomId);
-    showToast('Mazo de privilegios actualizado a v8');
+    showToast(t('teacher.toast.deckUpdated'));
   };
 
   const handleResolveRedemption = async (
@@ -981,7 +989,7 @@ export default function TeacherDashboard() {
       delete next[redemptionId];
       return next;
     });
-    showToast(status === 'approved' ? 'Canje aprobado' : 'Canje rechazado y reembolsado');
+    showToast(status === 'approved' ? t('teacher.toast.redemptionApproved') : t('teacher.toast.redemptionRejected'));
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
@@ -1036,14 +1044,14 @@ export default function TeacherDashboard() {
         }
       }
       await loadRoomDetail(selectedRoomId);
-      showToast(delta > 0 ? 'Carta añadida al alumno' : 'Carta retirada del alumno');
+      showToast(delta > 0 ? t('teacher.toast.cardAdded') : t('teacher.toast.cardRemoved'));
     } finally {
       setAdjustingCard(null);
     }
   };
 
   const handleDeleteCollection = async (colId: string) => {
-    if (!window.confirm('¿Eliminar esta colección y todas sus cartas?')) return;
+    if (!window.confirm(t('teacher.confirm.deleteCollection'))) return;
     await supabase.from('edukard_collections').delete().eq('id', colId);
     await loadBase();
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
@@ -1108,9 +1116,9 @@ export default function TeacherDashboard() {
         p_author_name: user?.name || 'Docente',
       });
       if (error || !data?.ok) {
-        setCloneNotice(`⚠️ ${data?.error || error?.message || 'No se pudo clonar. Ejecuta SQL v3 en Supabase.'}`);
+        setCloneNotice(`⚠️ ${data?.error || error?.message || t('teacher.clone.error')}`);
       } else {
-        setCloneNotice(`✅ «${col.title}» clonada a tus colecciones (${data.cards_copied || 0} cartas).`);
+        setCloneNotice(t('teacher.clone.success', { title: col.title, count: data.cards_copied || 0 }));
         await loadBase();
         await loadCommunityCollections();
       }
@@ -1135,7 +1143,7 @@ export default function TeacherDashboard() {
         return;
       }
       setInviteCodeInput('');
-      setInviteStatusMsg('✅ Invitación enviada. Le aparecerá en su Bandeja Central de Magrana para aceptar.');
+      setInviteStatusMsg(t('teacher.invite.success'));
       await loadRoomDetail(selectedRoomId);
     } finally {
       setInviting(false);
@@ -1156,12 +1164,12 @@ export default function TeacherDashboard() {
 
   const currentTabName =
     activeTab === 'rooms'
-      ? 'Mis Gamificaciones'
+      ? t('teacher.tabRooms')
       : activeTab === 'collections'
-      ? 'Colecciones'
+      ? t('teacher.tabCollectionsShort')
       : activeTab === 'questions'
-      ? 'Banco de Preguntas'
-      : 'Explorar Comunidad';
+      ? t('teacher.tabQuestionsShort')
+      : t('teacher.tabExplore');
 
   return (
     <div className="flex flex-col md:flex-row h-screen max-h-screen overflow-hidden bg-[#FFF1F2] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 transition-colors duration-300 relative z-0">
@@ -1179,6 +1187,7 @@ export default function TeacherDashboard() {
         </div>
 
         <div className="flex items-center gap-2">
+          <LanguageSelector compact align="right" />
           <span className="text-xs font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-lg">
             {currentTabName}
           </span>
@@ -1186,7 +1195,7 @@ export default function TeacherDashboard() {
             type="button"
             onClick={() => setIsMobileMenuOpen(true)}
             className="p-2 rounded-xl bg-white/5 border border-white/10 text-gray-200 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
-            aria-label="Abrir menú de navegación"
+            aria-label={t('teacher.openMenuAria')}
           >
             <Menu size={20} />
           </button>
@@ -1219,7 +1228,7 @@ export default function TeacherDashboard() {
               setIsMobileMenuOpen(false);
             }}
             className="flex items-center gap-3 cursor-pointer hover:opacity-90 transition-opacity"
-            title="Ir a inicio de Magrana Edukard"
+            title={t('teacher.goHomeTitle')}
           >
             <img src="/logo_new.jpg" alt="Magrana Logo" className="w-11 h-11 object-contain drop-shadow-md rounded-lg" />
             <div>
@@ -1232,7 +1241,7 @@ export default function TeacherDashboard() {
             type="button"
             onClick={() => setIsMobileMenuOpen(false)}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white md:hidden transition-colors cursor-pointer"
-            aria-label="Cerrar menú"
+            aria-label={t('teacher.closeMenuAria')}
           >
             <X size={20} />
           </button>
@@ -1249,7 +1258,7 @@ export default function TeacherDashboard() {
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl font-extrabold transition-all text-xs w-full text-white bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 shadow-lg shadow-amber-600/25 cursor-pointer"
           >
             <Sparkles size={16} />
-            <span className="truncate">Crear cartas con IA</span>
+            <span className="truncate">{t('teacher.createAiCardsBtn')}</span>
           </button>
         </div>
 
@@ -1257,7 +1266,7 @@ export default function TeacherDashboard() {
         <nav className="flex-1 flex flex-col gap-5 z-10 overflow-y-auto pr-1">
           <div className="space-y-1.5">
             <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              En clase
+              {t('teacher.sectionInClass')}
             </div>
             <button
               type="button"
@@ -1274,14 +1283,14 @@ export default function TeacherDashboard() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <Layers size={19} className={activeTab === 'rooms' ? 'text-white shrink-0' : 'text-slate-400 shrink-0'} />
-                <span className="truncate">Mis Gamificaciones</span>
+                <span className="truncate">{t('teacher.tabRooms')}</span>
               </div>
               {totalPendingRedemptions > 0 ? (
                 <span
                   className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shrink-0"
-                  title={`${totalPendingRedemptions} canjes pendientes de validar`}
+                  title={t('teacher.pendingTooltip', { count: totalPendingRedemptions })}
                 >
-                  {totalPendingRedemptions} pend.
+                  {t('teacher.pendingShort', { count: totalPendingRedemptions })}
                 </span>
               ) : (
                 <span
@@ -1297,7 +1306,7 @@ export default function TeacherDashboard() {
 
           <div className="space-y-1.5">
             <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              Mi Biblioteca
+              {t('teacher.sectionLibrary')}
             </div>
             <button
               type="button"
@@ -1313,7 +1322,7 @@ export default function TeacherDashboard() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <BookOpen size={18} className={activeTab === 'collections' ? 'text-white shrink-0' : 'text-slate-400 shrink-0'} />
-                <span className="truncate">Colecciones de Cartas</span>
+                <span className="truncate">{t('teacher.tabCollections')}</span>
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
@@ -1338,7 +1347,7 @@ export default function TeacherDashboard() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <HelpCircle size={18} className={activeTab === 'questions' ? 'text-white shrink-0' : 'text-slate-400 shrink-0'} />
-                <span className="truncate">Bancos de Preguntas</span>
+                <span className="truncate">{t('teacher.tabQuestions')}</span>
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
@@ -1362,13 +1371,16 @@ export default function TeacherDashboard() {
               }`}
             >
               <Globe size={18} className={activeTab === 'explore' ? 'text-white shrink-0' : 'text-slate-400 shrink-0'} />
-              <span className="truncate">Explorar Comunidad</span>
+              <span className="truncate">{t('teacher.tabExplore')}</span>
             </button>
           </div>
         </nav>
 
         {/* Sección inferior estandarizada */}
         <div className="mt-auto flex flex-col gap-2.5 z-10 border-t border-slate-700/80 pt-4 shrink-0">
+          <div className="flex items-center justify-between px-1">
+            <LanguageSelector align="left" />
+          </div>
 
           <div className="flex items-center gap-1.5">
             <div className="flex-1 flex items-center gap-2.5 px-3 py-2.5 rounded-2xl bg-white/5 border border-slate-700/80 min-w-0">
@@ -1376,14 +1388,14 @@ export default function TeacherDashboard() {
                 {(user?.name || 'D').charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">{user?.name || 'Docente'}</div>
-                <div className="text-[10px] text-slate-400 truncate">Panel Docente</div>
+                <div className="text-xs font-bold text-white truncate">{user?.name || t('teacher.roleFallback')}</div>
+                <div className="text-[10px] text-slate-400 truncate">{t('teacher.panelLabel')}</div>
               </div>
             </div>
             <button
               type="button"
               onClick={logout}
-              title="Cerrar sesión"
+              title={t('teacher.logoutTitle')}
               className="p-3 rounded-2xl border bg-white/5 hover:bg-rose-500/20 border-slate-600/80 text-slate-300 hover:text-rose-300 transition-all cursor-pointer shrink-0"
             >
               <LogOut size={17} />
@@ -1399,7 +1411,7 @@ export default function TeacherDashboard() {
             <div className="text-center space-y-3">
               <div className="w-12 h-12 border-4 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
-                Cargando Magrana Edukard...
+                {t('teacher.loading')}
               </p>
             </div>
           </div>
@@ -1490,7 +1502,7 @@ export default function TeacherDashboard() {
                       className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B273B] border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 text-slate-700 dark:text-slate-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Volver a Mis Gamificaciones</span>
+                      <span>{t('teacher.backToRooms')}</span>
                     </button>
                   </div>
 
@@ -1508,10 +1520,19 @@ export default function TeacherDashboard() {
                         )}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Sobre: <strong>{selectedRoom.pack_cost} 🪙</strong> ({selectedRoom.cards_per_pack} cartas) ·{' '}
-                        {linkedClassesCount} {linkedClassesCount === 1 ? 'clase vinculada' : 'clases vinculadas'} ·{' '}
-                        {linkedCollectionIds.size} {linkedCollectionIds.size === 1 ? 'colección' : 'colecciones'}
-                        {selectedRoom.require_flash_on_play ? ' · ⚡ Flash activa' : ''}
+                        {t('teacher.roomPackSummary', {
+                          cost: selectedRoom.pack_cost,
+                          cards: selectedRoom.cards_per_pack,
+                        })}{' '}
+                        ·{' '}
+                        {linkedClassesCount === 1
+                          ? t('teacher.roomClassesOne')
+                          : t('teacher.roomClassesMany', { count: linkedClassesCount })}{' '}
+                        ·{' '}
+                        {linkedCollectionIds.size === 1
+                          ? t('teacher.roomCollectionsOne')
+                          : t('teacher.roomCollectionsMany', { count: linkedCollectionIds.size })}
+                        {selectedRoom.require_flash_on_play ? ` · ${t('teacher.roomFlashActive')}` : ''}
                       </p>
                     </div>
 
@@ -1521,7 +1542,7 @@ export default function TeacherDashboard() {
                         target="_blank"
                         className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
                       >
-                        <span>Vista Alumno</span>
+                        <span>{t('teacher.studentViewBtn')}</span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </Link>
                     </div>
@@ -1532,11 +1553,11 @@ export default function TeacherDashboard() {
                     <div className="rounded-2xl p-4 bg-amber-50/90 dark:bg-amber-950/25 border border-amber-300/60 dark:border-amber-700/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1">
                         <div className="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                          Puesta en marcha rápida
+                          {t('teacher.quickSetupTitle')}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-200">
                           <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
-                            ✓ 1. Gamificación creada
+                            ✓ {t('teacher.quickSetupStep1')}
                           </span>
                           <span
                             className={`inline-flex items-center gap-1 font-semibold ${
@@ -1545,7 +1566,7 @@ export default function TeacherDashboard() {
                                 : 'text-amber-800 dark:text-amber-300'
                             }`}
                           >
-                            {linkedCollectionIds.size > 0 ? '✓' : '○'} 2. Activar temario
+                            {linkedCollectionIds.size > 0 ? '✓' : '○'} {t('teacher.quickSetupStep2')}
                           </span>
                           <span
                             className={`inline-flex items-center gap-1 font-semibold ${
@@ -1554,7 +1575,7 @@ export default function TeacherDashboard() {
                                 : 'text-amber-800 dark:text-amber-300'
                             }`}
                           >
-                            {linkedClassesCount > 0 ? '✓' : '○'} 3. Vincular clase de Control
+                            {linkedClassesCount > 0 ? '✓' : '○'} {t('teacher.quickSetupStep3')}
                           </span>
                         </div>
                       </div>
@@ -1565,7 +1586,7 @@ export default function TeacherDashboard() {
                             onClick={() => setRoomSubTab('content')}
                             className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
                           >
-                            Activar temario →
+                            {t('teacher.quickSetupActivateContent')}
                           </button>
                         )}
                         {linkedClassesCount === 0 && (
@@ -1574,7 +1595,7 @@ export default function TeacherDashboard() {
                             onClick={() => setRoomSubTab('settings')}
                             className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-400/60 text-amber-900 dark:text-amber-300 text-xs font-extrabold cursor-pointer"
                           >
-                            Vincular clases →
+                            {t('teacher.quickSetupLinkClasses')}
                           </button>
                         )}
                       </div>
@@ -1586,19 +1607,19 @@ export default function TeacherDashboard() {
                     {[
                       {
                         id: 'students',
-                        label: `👥 Alumnos y Canjes`,
+                        label: t('teacher.subtabStudents'),
                         count: wallets.length,
                         alert: pendingValidationsCount > 0,
                         alertCount: pendingValidationsCount,
                       },
-                      { id: 'privileges', label: `⭐ Privilegios`, count: activePrivCount, alert: false },
+                      { id: 'privileges', label: t('teacher.subtabPrivileges'), count: activePrivCount, alert: false },
                       {
                         id: 'content',
-                        label: `📚 Contenido activo`,
+                        label: t('teacher.subtabContent'),
                         count: linkedCollectionIds.size + linkedQuestionBankIds.size,
                         alert: false,
                       },
-                      { id: 'settings', label: `⚙️ Ajustes`, count: null, alert: false },
+                      { id: 'settings', label: t('teacher.subtabSettings'), count: null, alert: false },
                     ].map((tab) => (
                       <button
                         key={tab.id}
@@ -1624,7 +1645,7 @@ export default function TeacherDashboard() {
                         )}
                         {tab.alert && (
                           <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-500 text-white">
-                            {tab.alertCount} pend.
+                            {t('teacher.pendingShort', { count: tab.alertCount || 0 })}
                           </span>
                         )}
                       </button>
@@ -1657,16 +1678,18 @@ export default function TeacherDashboard() {
                     <div className="magrana-card rounded-2xl p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs text-slate-600 dark:text-slate-300">
-                          Al jugarse, cada privilegio <strong>se consume junto con las cartas exigidas</strong>. Pulsa <strong>Editar</strong> en cualquier carta para cambiar su requisito, ámbito o monedas.
+                          {t('teacher.privIntroPrefix')} <strong>{t('teacher.privIntroBold1')}</strong>
+                          {t('teacher.privIntroMid')} <strong>{t('teacher.privIntroBold2')}</strong>{' '}
+                          {t('teacher.privIntroSuffix')}
                         </p>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={handleApplyBalancedPrivilegeDeck}
-                            title="Actualiza esta gamificación existente al nuevo mazo equilibrado v8 sin borrar tus cartas personalizadas"
+                            title={t('teacher.privUpdateDeckTitle')}
                             className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-extrabold cursor-pointer"
                           >
-                            🔄 Actualizar a mazo v8
+                            {t('teacher.privUpdateDeckBtn')}
                           </button>
                           <button
                             type="button"
@@ -1676,7 +1699,7 @@ export default function TeacherDashboard() {
                             }}
                             className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-extrabold cursor-pointer"
                           >
-                            📚 Galería de efectos
+                            {t('teacher.privGalleryBtn')}
                           </button>
                           <button
                             type="button"
@@ -1687,7 +1710,7 @@ export default function TeacherDashboard() {
                             className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Nueva carta</span>
+                            <span>{t('teacher.privNewCardBtn')}</span>
                           </button>
                         </div>
                       </div>
@@ -1863,7 +1886,7 @@ export default function TeacherDashboard() {
           >
             <div className="flex items-center justify-between text-white">
               <span className="text-xs font-black uppercase tracking-wider text-amber-300">
-                Vista previa TCG
+                {t('teacher.previewTcgTitle')}
               </span>
               <button
                 type="button"

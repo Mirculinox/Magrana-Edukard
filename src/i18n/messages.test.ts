@@ -77,4 +77,40 @@ describe('EDUKARD_MESSAGES i18n completeness', () => {
       }
     }
   });
+
+  it('covers all teacher dashboard namespaces across all 5 locales', () => {
+    const requiredNamespaces = [
+      'teacher.',
+      'rooms.',
+      'settings.',
+      'calc.',
+      'priv.',
+      'cols.',
+      'content.',
+      'students.',
+      'explore.',
+      'help.',
+    ];
+    const locales: MagranaLocale[] = ['es', 'ca', 'va', 'gl', 'eu'];
+
+    for (const prefix of requiredNamespaces) {
+      const matchingKeys = esKeys.filter((k) => k.startsWith(prefix));
+      expect(matchingKeys.length, `Expected keys for namespace "${prefix}"`).toBeGreaterThan(0);
+      for (const locale of locales) {
+        for (const key of matchingKeys) {
+          const resolved = resolveMessage(locale, key, [EDUKARD_MESSAGES]);
+          expect(resolved.trim().length, `Empty resolution for ${locale}:${key}`).toBeGreaterThan(0);
+          expect(resolved).not.toBe(key);
+        }
+      }
+    }
+
+    // Verify authentic Valencian overrides and Catalan inheritance in teacher dashboard
+    expect(resolveMessage('va', 'rooms.title', [EDUKARD_MESSAGES])).toBe('Les meues Gamificacions');
+    expect(resolveMessage('ca', 'rooms.title', [EDUKARD_MESSAGES])).toBe('Les meves Gamificacions');
+    expect(resolveMessage('va', 'settings.generalSaveBtn', [EDUKARD_MESSAGES])).toBe('Guardar ajustos');
+    expect(resolveMessage('ca', 'settings.generalSaveBtn', [EDUKARD_MESSAGES])).toBe('Desar ajustos');
+    // Inherited from ca when not overridden in va
+    expect(resolveMessage('va', 'teacher.subtabSettings', [EDUKARD_MESSAGES])).toBe('⚙️ Ajustos');
+  });
 });

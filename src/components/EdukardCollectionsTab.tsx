@@ -1,4 +1,5 @@
 import { Sparkles, Search, X, BookOpen, Hash, Eye, Globe, Lock, Trash2 } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import { HelpGuideButton } from './HelpGuideButton';
 import type { EdukardCollection } from '../types/edukard';
 
@@ -33,6 +34,8 @@ export function EdukardCollectionsTab({
   onToggleCollectionPublic,
   onDeleteCollection,
 }: EdukardCollectionsTabProps) {
+  const { t } = useMagranaI18n();
+
   const filteredCollections = collections.filter((col) => {
     const q = collectionSearch.trim().toLowerCase();
     if (!q) return true;
@@ -50,31 +53,28 @@ export function EdukardCollectionsTab({
       <div className="magrana-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-            Colecciones de Temario
+            {t('cols.title')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Crea mazos de cartas de estudio con IA a partir de tus apuntes y actívalos en cualquier gamificación.
+            {t('cols.subtitle')}
           </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           <HelpGuideButton
-            title="Guía rápida · Colecciones"
-            subtitle="Cartas de temario para repasar sin exponer preguntas de examen."
+            title={t('cols.helpTitle')}
+            subtitle={t('cols.helpSubtitle')}
             items={[
               {
-                label: 'Generación con IA',
-                description:
-                  'Pega un tema o resumen de tus apuntes y Edukard genera un prompt listo para crear 15–30 cartas con preguntas flash.',
+                label: t('cols.help1Label'),
+                description: t('cols.help1Desc'),
               },
               {
-                label: 'Reutilizables',
-                description:
-                  'Una misma colección puede activarse en varias gamificaciones distintas a la vez.',
+                label: t('cols.help2Label'),
+                description: t('cols.help2Desc'),
               },
               {
-                label: 'Sin mezclar exámenes',
-                description:
-                  'Las preguntas flash salen únicamente de estas cartas de estudio, nunca de tu banco de Magrana Exámenes.',
+                label: t('cols.help3Label'),
+                description: t('cols.help3Desc'),
               },
             ]}
           />
@@ -84,7 +84,7 @@ export function EdukardCollectionsTab({
             className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 shadow-md transition cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Nueva colección con IA</span>
+            <span>{t('cols.newAiBtn')}</span>
           </button>
         </div>
       </div>
@@ -96,7 +96,7 @@ export function EdukardCollectionsTab({
             type="text"
             value={collectionSearch}
             onChange={(e) => onCollectionSearchChange(e.target.value)}
-            placeholder="Buscar colección por título, asignatura o #hashtag..."
+            placeholder={t('cols.searchPlaceholder')}
             className="magrana-input w-full pl-10 pr-8 py-2.5 rounded-xl text-xs font-medium"
           />
           {collectionSearch && (
@@ -117,10 +117,10 @@ export function EdukardCollectionsTab({
             <BookOpen className="w-7 h-7" />
           </div>
           <h3 className="text-lg font-black text-slate-900 dark:text-white">
-            Aún no tienes colecciones de temario
+            {t('cols.emptyTitle')}
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Pulsa «Nueva colección con IA», pega tu temario y en segundos tendrás cartas coleccionables con preguntas flash listas para tus sobres.
+            {t('cols.emptyDesc')}
           </p>
         </div>
       ) : (
@@ -136,10 +136,10 @@ export function EdukardCollectionsTab({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                      {col.subject || 'Temario'}
+                      {col.subject || t('cols.subjectFallback')}
                     </span>
                     <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-900/5 dark:bg-white/10 text-slate-800 dark:text-white">
-                      {collectionCardCounts[col.id] || 0} cartas
+                      {t('cols.cardsCount', { count: collectionCardCounts[col.id] || 0 })}
                     </span>
                   </div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">{col.title}</h3>
@@ -159,28 +159,28 @@ export function EdukardCollectionsTab({
                         onClick={() => onSaveCollectionTags(col.id)}
                         className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-bold cursor-pointer"
                       >
-                        Guardar
+                        {t('cols.saveTagsBtn')}
                       </button>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      {colTags.map((t) => (
+                      {colTags.map((tag) => (
                         <span
-                          key={t}
+                          key={tag}
                           className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300"
                         >
-                          #{t}
+                          #{tag}
                         </span>
                       ))}
                       <button
                         type="button"
                         onClick={() =>
-                          onStartEditTags(col.id, colTags.map((t) => `#${t}`).join(' '))
+                          onStartEditTags(col.id, colTags.map((tag) => `#${tag}`).join(' '))
                         }
                         className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-amber-700 inline-flex items-center gap-0.5 cursor-pointer"
                       >
                         <Hash className="w-2.5 h-2.5" />
-                        <span>{colTags.length > 0 ? 'Editar' : 'Añadir #tags'}</span>
+                        <span>{colTags.length > 0 ? t('cols.editTagsBtn') : t('cols.addTagsBtn')}</span>
                       </button>
                     </div>
                   )}
@@ -194,16 +194,12 @@ export function EdukardCollectionsTab({
                       className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Ver / Editar cartas</span>
+                      <span>{t('cols.inspectBtn')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onToggleCollectionPublic(col)}
-                      title={
-                        col.is_public
-                          ? 'Visible en Explorar Comunidad. Pulsa para hacerla privada.'
-                          : 'Privada. Pulsa para compartirla en la Comunidad.'
-                      }
+                      title={col.is_public ? t('cols.publicTitle') : t('cols.privateTitle')}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition ${
                         col.is_public
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
@@ -211,7 +207,7 @@ export function EdukardCollectionsTab({
                       }`}
                     >
                       {col.is_public ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                      <span>{col.is_public ? 'Pública' : 'Privada'}</span>
+                      <span>{col.is_public ? t('cols.publicLabel') : t('cols.privateLabel')}</span>
                     </button>
                   </div>
 
@@ -221,7 +217,7 @@ export function EdukardCollectionsTab({
                     className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Eliminar</span>
+                    <span>{t('cols.deleteBtn')}</span>
                   </button>
                 </div>
               </div>

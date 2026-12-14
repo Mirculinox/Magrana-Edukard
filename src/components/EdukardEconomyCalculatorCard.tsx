@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import {
   computeCalendarEconomy,
   formatShortEsDate,
@@ -64,6 +65,7 @@ export function EdukardEconomyCalculatorCard({
   calcColsOverride,
   setCalcColsOverride,
 }: EdukardEconomyCalculatorCardProps) {
+  const { t } = useMagranaI18n();
   const packCost = Math.max(5, editRoomPackCost || 30);
   const startCoins = Math.max(0, editRoomStartCoins || 0);
   const activeColsCount = roomActiveCollections.length;
@@ -84,8 +86,8 @@ export function EdukardEconomyCalculatorCard({
   const targetBudget = estimatedPacksNeeded * packCost;
   const colsInputLabel =
     activeColsCount > 0 && safeCols === activeColsCount && activeCardsCount > 0
-      ? `Colecciones a jugar (${activeCardsCount} cartas reales)`
-      : `Colecciones a jugar (≈${Math.round(avgCardsPerCol)} cartas c/u)`;
+      ? t('calc.colsLabelReal', { count: activeCardsCount })
+      : t('calc.colsLabelEst', { count: Math.round(avgCardsPerCol) });
 
   const linkedControlClasses = controlClasses.filter(
     (c) => roomLinkedClassIds.has(c.id) || selectedRoom.magrana_class_id === c.id
@@ -146,18 +148,16 @@ export function EdukardEconomyCalculatorCard({
           <div className="flex items-center gap-2 flex-wrap">
             <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <h3 className="text-sm font-black text-slate-900 dark:text-white">
-              Calculadora de Economía del Aula
+              {t('calc.title')}
             </h3>
             {isUsingAutoCalendar && (
               <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                📅 Sincronizada con Magrana Control
+                {t('calc.syncedBadge')}
               </span>
             )}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isUsingAutoCalendar
-              ? 'Calcula automáticamente con tu horario real, trimestres y festivos configurados en Magrana Control.'
-              : 'Vincula una clase de Magrana Control con horario para calcular automáticamente con tus días lectivos y festivos, o ajústalo manualmente.'}
+            {isUsingAutoCalendar ? t('calc.subtitleAuto') : t('calc.subtitleManual')}
           </p>
         </div>
 
@@ -173,7 +173,7 @@ export function EdukardEconomyCalculatorCard({
                 }}
                 className="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold cursor-pointer"
               >
-                Usar colecciones activas ({roomActiveCollections.length})
+                {t('calc.useActiveColsBtn', { count: roomActiveCollections.length })}
               </button>
             )}
           {linkedControlClasses.length > 0 && (
@@ -187,7 +187,7 @@ export function EdukardEconomyCalculatorCard({
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                📅 Horario Control
+                {t('calc.modeAuto')}
               </button>
               <button
                 type="button"
@@ -198,7 +198,7 @@ export function EdukardEconomyCalculatorCard({
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                ✏️ Manual
+                {t('calc.modeManual')}
               </button>
             </div>
           )}
@@ -210,7 +210,7 @@ export function EdukardEconomyCalculatorCard({
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                <span>Clase vinculada (Magrana Control)</span>
+                <span>{t('calc.linkedClassLabel')}</span>
                 <select
                   value={activeCalcClass.id}
                   onChange={(e) => {
@@ -229,17 +229,17 @@ export function EdukardEconomyCalculatorCard({
               </label>
 
               <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                <span>Periodo a calcular</span>
+                <span>{t('calc.periodLabel')}</span>
                 <select
                   value={calcScope}
                   onChange={(e) => setCalcScope(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-black text-slate-900 dark:text-white"
                 >
-                  <option value="remaining">⏳ Lo que queda de curso (desde hoy)</option>
-                  <option value="full_course">📅 Curso completo</option>
-                  {(activeCalcCourse?.terms || []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      🗓️ {t.name} ({formatShortEsDate(t.startDate)} → {formatShortEsDate(t.endDate)})
+                  <option value="remaining">{t('calc.scopeRemaining')}</option>
+                  <option value="full_course">{t('calc.scopeFullCourse')}</option>
+                  {(activeCalcCourse?.terms || []).map((term) => (
+                    <option key={term.id} value={term.id}>
+                      🗓️ {term.name} ({formatShortEsDate(term.startDate)} → {formatShortEsDate(term.endDate)})
                     </option>
                   ))}
                 </select>
@@ -249,22 +249,25 @@ export function EdukardEconomyCalculatorCard({
             <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700 dark:text-slate-200">
                 <span>
-                  <strong className="text-emerald-700 dark:text-emerald-300">Horario:</strong>{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">{t('calc.summarySchedule')}</strong>{' '}
                   {autoEcon.scheduleSummary}
                 </span>
                 <span>
-                  <strong className="text-emerald-700 dark:text-emerald-300">Fechas:</strong>{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">{t('calc.summaryDates')}</strong>{' '}
                   {formatShortEsDate(autoEcon.rangeStart)} → {formatShortEsDate(autoEcon.rangeEnd)}
                 </span>
                 <span>
-                  <strong className="text-emerald-700 dark:text-emerald-300">Lectivos reales:</strong>{' '}
-                  {autoEcon.rawClassDays} sesiones ({autoEcon.rawClassHours} h) en{' '}
-                  {autoEcon.rawActiveWeeks} sem
+                  <strong className="text-emerald-700 dark:text-emerald-300">{t('calc.summaryRealDays')}</strong>{' '}
+                  {t('calc.summarySessionsDetail', {
+                    sessions: autoEcon.rawClassDays,
+                    hours: autoEcon.rawClassHours,
+                    weeks: autoEcon.rawActiveWeeks,
+                  })}
                 </span>
                 <span>
-                  <strong className="text-amber-700 dark:text-amber-300">Festivos descontados:</strong>{' '}
+                  <strong className="text-amber-700 dark:text-amber-300">{t('calc.summaryHolidays')}</strong>{' '}
                   {autoEcon.holidayDaysSkipped}{' '}
-                  {autoEcon.holidayDaysSkipped === 1 ? 'día de clase' : 'días de clase'}
+                  {autoEcon.holidayDaysSkipped === 1 ? t('calc.summaryDayOne') : t('calc.summaryDayMany')}
                   {autoEcon.holidaysMatchedNames.length > 0
                     ? ` (${autoEcon.holidaysMatchedNames.slice(0, 3).join(', ')}${
                         autoEcon.holidaysMatchedNames.length > 3 ? '…' : ''
@@ -275,8 +278,8 @@ export function EdukardEconomyCalculatorCard({
               {(autoEcon.usedDefaultTerms || fellBackToFullCourse) && (
                 <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
                   {fellBackToFullCourse
-                    ? 'ℹ️ Curso fuera de fecha actual: mostrando curso completo'
-                    : 'ℹ️ Usando trimestres estándar (configura trimestres en Magrana Control → Mis Cursos para mayor precisión)'}
+                    ? t('calc.fallbackFullCourse')
+                    : t('calc.fallbackDefaultTerms')}
                 </span>
               )}
             </div>
@@ -284,7 +287,7 @@ export function EdukardEconomyCalculatorCard({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 rounded-xl magrana-well space-y-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 <div className="flex items-center justify-between gap-1">
-                  <span>Semanas fuera (FP Dual / FCT)</span>
+                  <span>{t('calc.dualWeeksLabel')}</span>
                   <div className="flex items-center gap-1">
                     {[
                       { l: '0', v: 0 },
@@ -318,7 +321,7 @@ export function EdukardEconomyCalculatorCard({
                 />
               </div>
               <label className="p-3 rounded-xl magrana-well space-y-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                <span>Semanas recuperaciones / faltas</span>
+                <span>{t('calc.recoveryWeeksLabel')}</span>
                 <input
                   type="number"
                   min={0}
@@ -349,14 +352,15 @@ export function EdukardEconomyCalculatorCard({
         ) : (
           <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
             <span>
-              ⚠️ La clase <strong>{activeCalcClass.name}</strong> aún no tiene horario semanal configurado en Magrana Control. Añade su horario en Control o usa el modo manual.
+              {t('calc.noScheduleWarningPrefix')} <strong>{activeCalcClass.name}</strong>{' '}
+              {t('calc.noScheduleWarningSuffix')}
             </span>
             <button
               type="button"
               onClick={() => setCalcMode('manual')}
               className="px-3 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold cursor-pointer"
             >
-              Pasar a modo manual
+              {t('calc.switchToManualBtn')}
             </button>
           </div>
         )
@@ -364,13 +368,13 @@ export function EdukardEconomyCalculatorCard({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1">
-              Calendarios tipo:
+              {t('calc.presetsLabel')}
             </span>
             {[
-              { label: 'Trimestre real (7 sem)', weeks: 7, cols: 1, sessions: 3 },
-              { label: '2.º FP Dual · 300h fuera (16 sem)', weeks: 16, cols: 3, sessions: 3 },
-              { label: '1.º FP Dual · 200h fuera (20 sem)', weeks: 20, cols: 3, sessions: 3 },
-              { label: 'ESO / Bach curso real (25 sem)', weeks: 25, cols: 4, sessions: 3 },
+              { label: t('calc.presetTerm'), weeks: 7, cols: 1, sessions: 3 },
+              { label: t('calc.presetFp2'), weeks: 16, cols: 3, sessions: 3 },
+              { label: t('calc.presetFp1'), weeks: 20, cols: 3, sessions: 3 },
+              { label: t('calc.presetEso'), weeks: 25, cols: 4, sessions: 3 },
             ].map((preset) => (
               <button
                 key={preset.label}
@@ -394,7 +398,7 @@ export function EdukardEconomyCalculatorCard({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              <span>Semanas reales en el centro</span>
+              <span>{t('calc.manualWeeksLabel')}</span>
               <input
                 type="number"
                 min={1}
@@ -405,7 +409,7 @@ export function EdukardEconomyCalculatorCard({
               />
             </label>
             <label className="p-3 rounded-xl magrana-well space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              <span>Sesiones de clase / semana</span>
+              <span>{t('calc.manualSessionsLabel')}</span>
               <input
                 type="number"
                 min={1}
@@ -438,44 +442,47 @@ export function EdukardEconomyCalculatorCard({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-            Ritmo por sesión real
+            {t('calc.kpiSessionPace')}
           </div>
           <div className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
             ~{recCoinsPerSession} 🪙
           </div>
           <div className="text-[10px] text-slate-600 dark:text-slate-400">
-            En {effectiveSessions} sesiones útiles
+            {t('calc.kpiSessionDetail', { sessions: effectiveSessions })}
           </div>
         </div>
         <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-            Monedas / semana
+            {t('calc.kpiWeeklyCoins')}
           </div>
           <div className="text-xl font-black text-amber-700 dark:text-amber-300 mt-0.5">
             {recWeeklyCoins} 🪙
           </div>
           <div className="text-[10px] text-slate-600 dark:text-slate-400">
-            ≈ {estPacksPerWeek.toFixed(1)} sobres/sem ({effectiveWeeks} sem)
+            {t('calc.kpiWeeklyDetail', {
+              packs: estPacksPerWeek.toFixed(1),
+              weeks: effectiveWeeks,
+            })}
           </div>
         </div>
         <div className="p-3.5 rounded-xl magrana-well">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Álbum estimado
+            {t('calc.kpiAlbumEst')}
           </div>
           <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">90–95%</div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400">
-            ≈ {estPacksPerStudent} sobres / alumno
+            {t('calc.kpiAlbumDetail', { packs: estPacksPerStudent })}
           </div>
         </div>
         <div className="p-3.5 rounded-xl magrana-well">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Carga docente (30 alum.)
+            {t('calc.kpiTeacherLoad')}
           </div>
           <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
-            ~{estClassManualRedemptionsWeek} / sem
+            {t('calc.kpiTeacherLoadVal', { count: estClassManualRedemptionsWeek })}
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400">
-            Canjes manuales esperados
+            {t('calc.kpiTeacherLoadDetail')}
           </div>
         </div>
       </div>

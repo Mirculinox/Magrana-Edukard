@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import { HelpGuideButton } from './HelpGuideButton';
 import type { EdukardRoom } from '../types/edukard';
 
@@ -54,38 +55,40 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
   handleCreateRoom,
   onOpenRoom,
 }) => {
+  const { t } = useMagranaI18n();
+
   return (
     <>
       {/* Cabecera de la lista de gamificaciones */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-            Mis Gamificaciones
+            {t('rooms.title')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Elige una gamificación para configurar su temario, privilegios, canjes y clases vinculadas.
+            {t('rooms.subtitle')}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <HelpGuideButton
-            title="Guía rápida · Magrana Edukard"
-            subtitle="Cómo poner en marcha tu gamificación en 3 pasos."
+            title={t('rooms.helpTitle')}
+            subtitle={t('rooms.helpSubtitle')}
             items={[
               {
-                label: '1. Crea o entra en una gamificación',
-                description: 'Cada tarjeta es una gamificación independiente. Pulsa en cualquiera para entrar y gestionarla.',
+                label: t('rooms.help1Label'),
+                description: t('rooms.help1Desc'),
               },
               {
-                label: '2. Activa temario y vincula clases',
-                description: 'Dentro de la gamificación, activa tus colecciones en «📚 Temario» y vincula tus clases de Magrana Control en «⚙️ Ajustes».',
+                label: t('rooms.help2Label'),
+                description: t('rooms.help2Desc'),
               },
               {
-                label: '3. Personaliza privilegios y valida canjes',
-                description: 'Edita cualquier privilegio para cambiar su efecto, asignatura o requisito. Los canjes y alumnos viven juntos en «👥 Alumnos y Canjes».',
+                label: t('rooms.help3Label'),
+                description: t('rooms.help3Desc'),
               },
               {
-                label: '4. Co-edita con compañeros',
-                description: 'En «⚙️ Ajustes → Co-editores» invita a otro docente con su código MGR-XXXXXX; le llegará a su Bandeja Central.',
+                label: t('rooms.help4Label'),
+                description: t('rooms.help4Desc'),
               },
             ]}
           />
@@ -95,7 +98,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
             className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Nueva Gamificación</span>
+            <span>{t('rooms.newBtn')}</span>
           </button>
         </div>
       </div>
@@ -108,7 +111,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-              Crear nueva gamificación
+              {t('rooms.createTitle')}
             </span>
             <button
               type="button"
@@ -121,32 +124,32 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-4">
               <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                Nombre
+                {t('rooms.fieldName')}
               </label>
               <input
                 type="text"
                 required
                 value={newRoomTitle}
                 onChange={(e) => setNewRoomTitle(e.target.value)}
-                placeholder="Ej. 1º Laboratorio · Curso 26-27"
+                placeholder={t('rooms.fieldNamePlaceholder')}
                 className="w-full px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
               />
             </div>
             <div className="sm:col-span-3">
               <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                Curso / Etiqueta (opcional)
+                {t('rooms.fieldSubject')}
               </label>
               <input
                 type="text"
                 value={newRoomSubject}
                 onChange={(e) => setNewRoomSubject(e.target.value)}
-                placeholder="Ej. 4º ESO / Biología"
+                placeholder={t('rooms.fieldSubjectPlaceholder')}
                 className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
               />
             </div>
             <div className="sm:col-span-2">
               <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                Coste sobre (🪙)
+                {t('rooms.fieldPackCost')}
               </label>
               <input
                 type="number"
@@ -158,7 +161,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
             </div>
             <div className="sm:col-span-1">
               <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                Inicial
+                {t('rooms.fieldStartCoins')}
               </label>
               <input
                 type="number"
@@ -166,7 +169,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                 value={newRoomStartCoins}
                 onChange={(e) => setNewRoomStartCoins(Number(e.target.value))}
                 className="w-full px-2 py-2 rounded-xl magrana-input text-xs font-bold text-center"
-                title="Monedas de bienvenida"
+                title={t('rooms.fieldStartCoinsTitle')}
               />
             </div>
             <div className="sm:col-span-2">
@@ -174,7 +177,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                 type="submit"
                 className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
               >
-                Crear
+                {t('rooms.createSubmit')}
               </button>
             </div>
           </div>
@@ -189,8 +192,8 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
               <span className="w-2.5 h-2.5 rounded-full bg-rose-400 animate-pulse" />
               <span className="text-xs font-extrabold uppercase tracking-wider text-amber-200">
                 {totalPendingRedemptions === 1
-                  ? 'Tienes 1 canje pendiente de validar'
-                  : `Tienes ${totalPendingRedemptions} canjes pendientes de validar`}
+                  ? t('rooms.pendingBannerOne')
+                  : t('rooms.pendingBannerMany', { count: totalPendingRedemptions })}
               </span>
             </div>
           </div>
@@ -213,7 +216,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
-                      Validar ({s?.pendingRedemptions}) →
+                      {t('rooms.validateBtn', { count: s?.pendingRedemptions || 0 })}
                     </span>
                   </button>
                 );
@@ -230,7 +233,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
             type="text"
             value={roomSearch}
             onChange={(e) => setRoomSearch(e.target.value)}
-            placeholder="Buscar gamificación o clase vinculada..."
+            placeholder={t('rooms.searchPlaceholder')}
             className="magrana-input w-full pl-10 pr-8 py-2.5 rounded-xl text-xs font-medium"
           />
           {roomSearch && (
@@ -249,10 +252,10 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
       {rooms.length === 0 ? (
         <div className="magrana-card rounded-2xl p-12 text-center space-y-3">
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-            Aún no tienes ninguna gamificación creada.
+            {t('rooms.emptyTitle')}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Crea tu primera gamificación para activar colecciones de estudio, privilegios y conectarla con tus clases de Magrana Control.
+            {t('rooms.emptyDesc')}
           </p>
           <button
             type="button"
@@ -260,7 +263,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
             className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Crear mi primera gamificación</span>
+            <span>{t('rooms.emptyBtn')}</span>
           </button>
         </div>
       ) : (
@@ -315,7 +318,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                           </span>
                           {isShared && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
-                              Co-editada
+                              {t('rooms.badgeCoedited')}
                             </span>
                           )}
                         </div>
@@ -330,7 +333,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div className="px-2.5 py-2 rounded-xl magrana-well">
                           <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                            Alumnos
+                            {t('rooms.kpiStudents')}
                           </div>
                           <div className="text-sm font-black text-slate-900 dark:text-white">
                             👥 {summary.students}
@@ -338,7 +341,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                         </div>
                         <div className="px-2.5 py-2 rounded-xl magrana-well">
                           <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                            Temario activo
+                            {t('rooms.kpiActiveContent')}
                           </div>
                           <div
                             className={`text-sm font-black ${
@@ -352,7 +355,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                         </div>
                         <div className="px-2.5 py-2 rounded-xl magrana-well">
                           <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                            Privilegios
+                            {t('rooms.kpiPrivileges')}
                           </div>
                           <div className="text-sm font-black text-slate-900 dark:text-white">
                             ⭐ {summary.privileges}
@@ -360,7 +363,7 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                         </div>
                         <div className="px-2.5 py-2 rounded-xl magrana-well">
                           <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                            Coste sobre
+                            {t('rooms.kpiPackCost')}
                           </div>
                           <div className="text-sm font-black text-amber-700 dark:text-amber-300">
                             🪙 {r.pack_cost}
@@ -390,16 +393,14 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                             }`}
                           >
                             {summary.pendingRedemptions > 0
-                              ? `🔔 ${summary.pendingRedemptions} ${
-                                  summary.pendingRedemptions === 1
-                                    ? 'canje por validar'
-                                    : 'canjes por validar'
-                                }`
-                              : '✓ Sin canjes pendientes'}
+                              ? summary.pendingRedemptions === 1
+                                ? t('rooms.cardPendingOne')
+                                : t('rooms.cardPendingMany', { count: summary.pendingRedemptions })
+                              : t('rooms.cardNoPending')}
                           </span>
                           {summary.pendingRedemptions > 0 && (
                             <span className="text-[10px] font-black text-amber-700 dark:text-amber-300">
-                              Revisar →
+                              {t('rooms.cardReviewBtn')}
                             </span>
                           )}
                         </div>
@@ -417,11 +418,13 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                             🔗{' '}
                             {summary.classNames.length > 0
                               ? summary.classNames.join(', ')
-                              : `${summary.classes} ${summary.classes === 1 ? 'clase vinculada' : 'clases vinculadas'}`}
+                              : summary.classes === 1
+                              ? t('rooms.cardClassesOne')
+                              : t('rooms.cardClassesMany', { count: summary.classes })}
                           </span>
                         ) : (
                           <span className="text-amber-700 dark:text-amber-400">
-                            ○ Sin clases de Control vinculadas
+                            {t('rooms.cardNoClasses')}
                           </span>
                         )}
                       </div>
@@ -430,10 +433,10 @@ export const EdukardRoomsListView: React.FC<EdukardRoomsListViewProps> = ({
                     {/* Pie de tarjeta */}
                     <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {r.require_flash_on_play ? '⚡ Flash activa' : 'Sin Flash'}
+                        {r.require_flash_on_play ? t('rooms.cardFlashActive') : t('rooms.cardFlashOff')}
                       </span>
                       <span className="font-extrabold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
-                        <span>{isReady ? 'Abrir clase' : 'Configurar'}</span>
+                        <span>{isReady ? t('rooms.cardOpenClass') : t('rooms.cardConfigure')}</span>
                         <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     </div>

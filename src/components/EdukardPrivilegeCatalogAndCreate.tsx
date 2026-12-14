@@ -1,7 +1,9 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { useMagranaI18n } from '@magrana/ui';
 import CardVisual from './CardVisual';
 import CardImageInput from './CardImageInput';
+import { getRarityLabelKey } from '../i18n/messages';
 import {
   PRIVILEGE_TEMPLATE_CATALOG,
   type DefaultPrivilegeCardTemplate,
@@ -100,6 +102,8 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
   newPrivEffectCoins,
   setNewPrivEffectCoins,
 }) => {
+  const { t } = useMagranaI18n();
+
   return (
     <>
       {/* Galería rápida de efectos predeterminados */}
@@ -107,7 +111,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
         <div className="p-4 rounded-xl magrana-well space-y-3 border-2 border-amber-500/40 animate-fade-in">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-              Galería de efectos predeterminados (añadir en 1 clic)
+              {t('priv.galleryTitle')}
             </span>
             <button
               type="button"
@@ -137,7 +141,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                         <span
                           className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${RARITY_META[tpl.rarity].badge}`}
                         >
-                          {RARITY_META[tpl.rarity].label}
+                          {t(getRarityLabelKey(tpl.rarity))}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -151,7 +155,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                     onClick={() => handleAddPrivilegeFromTemplate(tpl)}
                     className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
                   >
-                    {alreadyAdded ? 'Añadida' : '+ Añadir'}
+                    {alreadyAdded ? t('priv.addedBtn') : t('priv.addBtn')}
                   </button>
                 </div>
               );
@@ -171,12 +175,12 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
           collection_id: null,
           room_id: selectedRoomId,
           kind: 'privilege',
-          title: newPrivTitle.trim() || 'Nuevo Privilegio',
+          title: newPrivTitle.trim() || t('priv.newDraftTitle'),
           summary:
             newPrivSummary.trim() ||
             (newPrivEffectType === 'coins'
-              ? `Recibe +${newPrivEffectCoins} monedas al instante.`
-              : 'Efecto personalizado definido por el docente.'),
+              ? t('priv.newDraftCoinsSummary', { coins: newPrivEffectCoins })
+              : t('teacher.defaultSummaryManual')),
           rarity: newPrivRarity,
           icon: newPrivIcon.trim() || '⭐',
           image_url: newPrivImageUrl.trim() || null,
@@ -204,7 +208,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                Crear carta de privilegio personalizada
+                {t('priv.createTitle')}
               </span>
               <button
                 type="button"
@@ -224,14 +228,14 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                     onChange={(e) => setNewPrivIcon(e.target.value)}
                     placeholder="⭐"
                     className="sm:col-span-2 px-3 py-2 rounded-xl magrana-input text-center text-base"
-                    title="Emoji de la carta"
+                    title={t('priv.iconTitle')}
                   />
                   <input
                     type="text"
                     required
                     value={newPrivTitle}
                     onChange={(e) => setNewPrivTitle(e.target.value)}
-                    placeholder="Título (ej. Bonus de Examen +0,25)"
+                    placeholder={t('priv.titlePlaceholder')}
                     className="sm:col-span-6 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
                   />
                   <select
@@ -239,10 +243,10 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                     onChange={(e) => setNewPrivRarity(e.target.value as CardRarity)}
                     className="sm:col-span-4 px-3 py-2 rounded-xl magrana-input text-xs font-semibold"
                   >
-                    <option value="common">Común</option>
-                    <option value="rare">Rara</option>
-                    <option value="epic">Épica</option>
-                    <option value="legendary">Legendaria</option>
+                    <option value="common">{t('rarity.common')}</option>
+                    <option value="rare">{t('rarity.rare')}</option>
+                    <option value="epic">{t('rarity.epic')}</option>
+                    <option value="legendary">{t('rarity.legendary')}</option>
                   </select>
                 </div>
                 <input
@@ -250,7 +254,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                   required
                   value={newPrivSummary}
                   onChange={(e) => setNewPrivSummary(e.target.value)}
-                  placeholder="Descripción del efecto (ej. Suma +0,25 en el próximo examen)"
+                  placeholder={t('priv.summaryPlaceholder')}
                   className="w-full px-3 py-2 rounded-xl magrana-input text-xs"
                 />
                 <CardImageInput
@@ -261,30 +265,30 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                    <span className="block">Ámbito / Asignatura:</span>
+                    <span className="block">{t('priv.scopeLabel')}</span>
                     <select
                       value={newPrivScopeColId}
                       onChange={(e) => setNewPrivScopeColId(e.target.value)}
                       className="w-full px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                     >
-                      <option value="">🌍 Global (toda la gamificación)</option>
+                      <option value="">{t('priv.scopeGlobalCreate')}</option>
                       {roomActiveCollections.map((c) => (
                         <option key={c.id} value={c.id}>
-                          📚 Solo {c.subject || c.title} ({c.title})
+                          {t('priv.scopeOnly', { subject: c.subject || c.title, title: c.title })}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-                    <span className="block">Tipo de efecto:</span>
+                    <span className="block">{t('priv.effectTypeLabel')}</span>
                     <div className="flex items-center gap-2">
                       <select
                         value={newPrivEffectType}
                         onChange={(e) => setNewPrivEffectType(e.target.value as CardEffectType)}
                         className="flex-1 px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                       >
-                        <option value="manual">🎓 Privilegio en aula (validación docente)</option>
-                        <option value="coins">🪙 Monedas automáticas al instante</option>
+                        <option value="manual">{t('priv.effectManualCreate')}</option>
+                        <option value="coins">{t('priv.effectCoinsCreate')}</option>
                       </select>
                       {newPrivEffectType === 'coins' && (
                         <input
@@ -294,7 +298,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                           value={newPrivEffectCoins}
                           onChange={(e) => setNewPrivEffectCoins(Math.max(5, Number(e.target.value) || 20))}
                           className="w-16 px-2 py-1.5 rounded-lg magrana-input text-center text-xs font-bold"
-                          title="Monedas otorgadas"
+                          title={t('priv.effectCoinsTitle')}
                         />
                       )}
                     </div>
@@ -302,18 +306,18 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                 </div>
                 <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700/70">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    <span className="font-bold">Requisito de cartas:</span>
+                    <span className="font-bold">{t('priv.reqCreateLabel')}</span>
                     <select
                       value={newPrivReqType}
                       onChange={(e) => setNewPrivReqType(e.target.value as RequirementType)}
                       className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                     >
-                      <option value="none">Ninguno (solo destruir esta)</option>
-                      <option value="rarity_mix">Combinación por rarezas (ej. 2 Comunes + 1 Legendaria)</option>
-                      <option value="collection_count">Sacrificar X cartas de temario (cualquier rareza)</option>
-                      <option value="rarity_count">Sacrificar X cartas de una rareza</option>
-                      <option value="specific_card_copies">Sacrificar X copias de una carta concreta</option>
-                      <option value="same_card_copies">Tener X copias de esta misma carta</option>
+                      <option value="none">{t('priv.reqNone')}</option>
+                      <option value="rarity_mix">{t('priv.reqRarityMix')}</option>
+                      <option value="collection_count">{t('priv.reqCollectionCountCreate')}</option>
+                      <option value="rarity_count">{t('priv.reqRarityCount')}</option>
+                      <option value="specific_card_copies">{t('priv.reqSpecificCard')}</option>
+                      <option value="same_card_copies">{t('priv.reqSameCard')}</option>
                     </select>
                     {newPrivReqType !== 'none' && newPrivReqType !== 'rarity_mix' && (
                       <input
@@ -331,10 +335,10 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                         onChange={(e) => setNewPrivReqRarity(e.target.value as CardRarity)}
                         className="px-2.5 py-1.5 rounded-lg magrana-input text-xs font-semibold"
                       >
-                        <option value="common">Común</option>
-                        <option value="rare">Rara</option>
-                        <option value="epic">Épica</option>
-                        <option value="legendary">Legendaria</option>
+                        <option value="common">{t('rarity.common')}</option>
+                        <option value="rare">{t('rarity.rare')}</option>
+                        <option value="epic">{t('rarity.epic')}</option>
+                        <option value="legendary">{t('rarity.legendary')}</option>
                       </select>
                     )}
                     {newPrivReqType === 'specific_card_copies' && (
@@ -343,10 +347,10 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                         onChange={(e) => setNewPrivReqCardId(e.target.value)}
                         className="px-2.5 py-1.5 rounded-lg magrana-input text-xs max-w-[260px]"
                       >
-                        <option value="">Selecciona carta del temario...</option>
+                        <option value="">{t('priv.selectStudyCard')}</option>
                         {roomStudyCards.map((sc) => (
                           <option key={sc.id} value={sc.id}>
-                            {sc.icon} {sc.title} ({RARITY_META[sc.rarity].label})
+                            {sc.icon} {sc.title} ({t(getRarityLabelKey(sc.rarity))})
                           </option>
                         ))}
                       </select>
@@ -359,7 +363,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                           key={r}
                           className="p-2 rounded-lg bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-between gap-1"
                         >
-                          <span>{RARITY_META[r].label}</span>
+                          <span>{t(getRarityLabelKey(r))}</span>
                           <input
                             type="number"
                             min={0}
@@ -378,7 +382,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    <span className="font-bold">Coste en monedas al activar (opcional):</span>
+                    <span className="font-bold">{t('priv.coinCostCreateLabel')}</span>
                     <div className="inline-flex items-center gap-1.5">
                       <input
                         type="number"
@@ -392,7 +396,7 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                       <span>🪙</span>
                     </div>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      (0 = sin coste en monedas; combinable con el sacrificio de cartas)
+                      {t('priv.coinCostCreateHint')}
                     </span>
                   </div>
                 </div>
@@ -401,13 +405,13 @@ export const EdukardPrivilegeCatalogAndCreate: React.FC<EdukardPrivilegeCatalogA
                     type="submit"
                     className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
                   >
-                    Guardar carta
+                    {t('priv.saveCardBtn')}
                   </button>
                 </div>
               </div>
               <div className="lg:col-span-4 max-w-[210px] w-full mx-auto">
                 <div className="text-[10px] font-black uppercase tracking-wider text-center text-slate-500 dark:text-slate-400 mb-1.5">
-                  Vista previa TCG
+                  {t('teacher.previewTcgTitle')}
                 </div>
                 <CardVisual
                   card={newPreviewDraft}
