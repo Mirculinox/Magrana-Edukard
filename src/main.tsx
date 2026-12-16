@@ -5,13 +5,26 @@ import App from './App';
 import { EDUKARD_MESSAGES } from './i18n/messages';
 import './index.css';
 
+let suppressParentLocaleNotify = false;
+
 function EdukardLocaleSync() {
-  const { setLocale } = useMagranaI18n();
+  const { locale, setLocale } = useMagranaI18n();
+  const localeRef = React.useRef(locale);
+  localeRef.current = locale;
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source === window) return;
       if (event.data?.type === 'MAGRANA_LOCALE_CHANGE' || event.data?.type === 'MAGRANA_SSO_INIT') {
         const next = normalizeLocale(event.data?.locale);
-        if (next) setLocale(next);
+        if (next && next !== localeRef.current) {
+          suppressParentLocaleNotify = true;
+          try {
+            setLocale(next);
+          } finally {
+            suppressParentLocaleNotify = false;
+          }
+        }
       }
     };
     window.addEventListener('message', onMessage);
@@ -28,6 +41,7 @@ function EdukardLocaleSync() {
 }
 
 const notifyParentLocale = (locale: MagranaLocale) => {
+  if (suppressParentLocaleNotify) return;
   try {
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: 'MAGRANA_LOCALE_CHANGE', locale }, '*');
