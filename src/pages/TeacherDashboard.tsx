@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles, Plus, Copy, Check, Trash2, Coins, ShieldCheck,
@@ -29,6 +29,11 @@ import {
   type ControlClassInfo,
   type ControlCourse,
 } from '../utils/calendarEconomy';
+import {
+  mergeWalletsWithControlRoster,
+  type ControlStudentRosterRow,
+  type MergedRoomStudent,
+} from '../utils/edukardRosterSync';
 import {
   RARITY_META,
   type CardEffectType,
@@ -102,6 +107,8 @@ export default function TeacherDashboard() {
   const [roomPrivilegeCards, setRoomPrivilegeCards] = useState<EdukardCard[]>([]);
   const [roomStudyCards, setRoomStudyCards] = useState<EdukardCard[]>([]);
   const [wallets, setWallets] = useState<EdukardWallet[]>([]);
+  const [controlRoster, setControlRoster] = useState<ControlStudentRosterRow[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [roomInventory, setRoomInventory] = useState<
     Array<{ student_key: string; card_id: string; quantity: number; ever_owned: boolean }>
   >([]);
@@ -481,7 +488,33 @@ export default function TeacherDashboard() {
     setCollaborators(collabRes.data || []);
     const invList = (invRes.data || []) as any[];
     setRoomInventory(invList);
-    setRoomLinkedClassIds(new Set<string>((classLinksRes.data || []).map((x: any) => String(x.class_id))));
+    const linkedClassIdSet = new Set<string>((classLinksRes.data || []).map((x: any) => String(x.class_id)));
+    setRoomLinkedClassIds(linkedClassIdSet);
+
+    // Cargar también el alumnado de las clases vinculadas de Magrana Control
+    // para que aparezcan en la sala incluso antes de entrar por primera vez a Edukard.
+    const linkedClassIdArr = Array.from(linkedClassIdSet);
+    if (linkedClassIdArr.length > 0) {
+      const { data: rosterRows } = await supabase
+        .from('app_data')
+        .select('id, payload')
+        .eq('collection_name', 'students')
+        .in('payload->>class_id', linkedClassIdArr);
+
+      const mappedRoster: ControlStudentRosterRow[] = (rosterRows || []).map((r: any) => {
+        const p = r.payload || {};
+        return {
+          id: String(r.id),
+          classId: String(p.class_id || p.classId || ''),
+          firstName: String(p.firstName || p.first_name || ''),
+          lastName: String(p.lastName || p.last_name || ''),
+          userAuthId: p.user_auth_id || p.userAuthId || null,
+        };
+      });
+      setControlRoster(mappedRoster);
+    } else {
+      setControlRoster([]);
+    }
 
     let sCardsList: EdukardCard[] = [];
     if (linkedIds.size > 0) {
@@ -525,6 +558,19 @@ export default function TeacherDashboard() {
   }, [selectedRoomId, loadRoomDetail]);
 
   const selectedRoom = rooms.find((r) => r.id === selectedRoomId) || null;
+  const mergedWallets: MergedRoomStudent[] = useMemo(() => {
+    const classNameById = new Map(controlClasses.map((c) => [c.id, c.name]));
+    const enrichedRoster = controlRoster.map((r) => ({
+      ...r,
+      className: classNameById.get(r.classId) || r.className,
+    }));
+    return mergeWalletsWithControlRoster(
+      selectedRoomId || '',
+      wallets,
+      enrichedRoster,
+      selectedRoom?.starting_coins ?? 0
+    );
+  }, [selectedRoomId, wallets, controlRoster, controlClasses, selectedRoom?.starting_coins]);
   const pendingValidationsCount = redemptions.filter((r) => r.status === 'pending').length;
   const totalPendingRedemptions = Object.values(roomSummaries).reduce(
     (acc, s) => acc + (s?.pendingRedemptions || 0),
@@ -993,8 +1039,56 @@ export default function TeacherDashboard() {
     if (selectedRoomId) await loadRoomDetail(selectedRoomId);
   };
 
-  const handleGiveBonusCoins = async (wallet: EdukardWallet, amount: number) => {
+  const ensureWalletExists = async (
+    roomId: string,
+    student: { student_key: string; student_name: string; magrana_student_id: string | null; isPendingJoin?: boolean }
+  ) => {
+    if (!student.isPendingJoin) return;
+    await supabase.rpc('edukard_ensure_wallet', {
+      p_room_id: roomId,
+      p_student_key: student.student_key,
+      p_student_name: student.student_name,
+      p_magrana_student_id: student.magrana_student_id,
+    });
+  };
+
+  const adjustSingleCardRaw = async (roomId: string, studentKey: string, cardId: string, delta: number) => {
+    const { data, error } = await supabase.rpc('edukard_teacher_adjust_card', {
+      p_room_id: roomId,
+      p_student_key: studentKey,
+      p_card_id: cardId,
+      p_delta: delta,
+    });
+    if (error || (data && data.ok === false)) {
+      const { data: existing } = await supabase
+        .from('edukard_inventory')
+        .select('id, quantity')
+        .eq('room_id', roomId)
+        .eq('student_key', studentKey)
+        .eq('card_id', cardId)
+        .maybeSingle();
+
+      if (existing) {
+        const nextQty = Math.max(0, (Number(existing.quantity) || 0) + delta);
+        await supabase
+          .from('edukard_inventory')
+          .update({ quantity: nextQty, ever_owned: true, updated_at: new Date().toISOString() })
+          .eq('id', existing.id);
+      } else if (delta > 0) {
+        await supabase.from('edukard_inventory').insert({
+          room_id: roomId,
+          student_key: studentKey,
+          card_id: cardId,
+          quantity: delta,
+          ever_owned: true,
+        });
+      }
+    }
+  };
+
+  const handleGiveBonusCoins = async (wallet: EdukardWallet & { isPendingJoin?: boolean }, amount: number) => {
     if (!selectedRoomId) return;
+    await ensureWalletExists(selectedRoomId, wallet);
     await supabase.rpc('edukard_award_coins', {
       p_room_id: selectedRoomId,
       p_student_key: wallet.student_key,
@@ -1011,42 +1105,90 @@ export default function TeacherDashboard() {
     const busyKey = `${studentKey}_${cardId}`;
     setAdjustingCard(busyKey);
     try {
-      const { data, error } = await supabase.rpc('edukard_teacher_adjust_card', {
-        p_room_id: selectedRoomId,
-        p_student_key: studentKey,
-        p_card_id: cardId,
-        p_delta: delta,
-      });
-      if (error || (data && data.ok === false)) {
-        // Fallback directo a edukard_inventory si la RPC no está disponible
-        const { data: existing } = await supabase
-          .from('edukard_inventory')
-          .select('id, quantity')
-          .eq('room_id', selectedRoomId)
-          .eq('student_key', studentKey)
-          .eq('card_id', cardId)
-          .maybeSingle();
-
-        if (existing) {
-          const nextQty = Math.max(0, (Number(existing.quantity) || 0) + delta);
-          await supabase
-            .from('edukard_inventory')
-            .update({ quantity: nextQty, ever_owned: true, updated_at: new Date().toISOString() })
-            .eq('id', existing.id);
-        } else if (delta > 0) {
-          await supabase.from('edukard_inventory').insert({
-            room_id: selectedRoomId,
-            student_key: studentKey,
-            card_id: cardId,
-            quantity: delta,
-            ever_owned: true,
-          });
-        }
+      const target = mergedWallets.find((w) => w.student_key === studentKey);
+      if (target) {
+        await ensureWalletExists(selectedRoomId, target);
       }
+      await adjustSingleCardRaw(selectedRoomId, studentKey, cardId, delta);
       await loadRoomDetail(selectedRoomId);
       showToast(delta > 0 ? t('teacher.toast.cardAdded') : t('teacher.toast.cardRemoved'));
     } finally {
       setAdjustingCard(null);
+    }
+  };
+
+  const handleBulkGiveCoins = async (targets: MergedRoomStudent[], amount: number) => {
+    if (!selectedRoomId || targets.length === 0 || !amount) return;
+    setBulkBusy(true);
+    try {
+      for (const st of targets) {
+        await ensureWalletExists(selectedRoomId, st);
+        await supabase.rpc('edukard_award_coins', {
+          p_room_id: selectedRoomId,
+          p_student_key: st.student_key,
+          p_student_name: st.student_name,
+          p_amount: amount,
+          p_source: 'teacher_bonus',
+          p_note: 'Acción masiva del docente',
+        });
+      }
+      await loadRoomDetail(selectedRoomId);
+      showToast(
+        amount > 0
+          ? `+${amount} 🪙 enviados a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+          : `${amount} 🪙 aplicados a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkGiveCard = async (
+    targets: MergedRoomStudent[],
+    cardId: string,
+    quantity: number
+  ) => {
+    if (!selectedRoomId || targets.length === 0 || !cardId || quantity <= 0) return;
+    setBulkBusy(true);
+    try {
+      for (const st of targets) {
+        await ensureWalletExists(selectedRoomId, st);
+        await adjustSingleCardRaw(selectedRoomId, st.student_key, cardId, quantity);
+      }
+      await loadRoomDetail(selectedRoomId);
+      showToast(
+        `+${quantity} carta${quantity === 1 ? '' : 's'} entregada${quantity === 1 ? '' : 's'} a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkGiveRandomCards = async (
+    targets: MergedRoomStudent[],
+    countPerStudent: number
+  ) => {
+    const pool = [...roomPrivilegeCards, ...roomStudyCards];
+    if (!selectedRoomId || targets.length === 0 || pool.length === 0 || countPerStudent <= 0) return;
+    setBulkBusy(true);
+    try {
+      for (const st of targets) {
+        await ensureWalletExists(selectedRoomId, st);
+        const countsByCard = new Map<string, number>();
+        for (let i = 0; i < countPerStudent; i++) {
+          const picked = pool[Math.floor(Math.random() * pool.length)];
+          countsByCard.set(picked.id, (countsByCard.get(picked.id) || 0) + 1);
+        }
+        for (const [cid, qty] of countsByCard.entries()) {
+          await adjustSingleCardRaw(selectedRoomId, st.student_key, cid, qty);
+        }
+      }
+      await loadRoomDetail(selectedRoomId);
+      showToast(
+        `${countPerStudent} carta${countPerStudent === 1 ? '' : 's'} aleatoria${countPerStudent === 1 ? '' : 's'} repartida${countPerStudent === 1 ? '' : 's'} a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+      );
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -1608,7 +1750,7 @@ export default function TeacherDashboard() {
                       {
                         id: 'students',
                         label: t('teacher.subtabStudents'),
-                        count: wallets.length,
+                        count: mergedWallets.length,
                         alert: pendingValidationsCount > 0,
                         alertCount: pendingValidationsCount,
                       },
@@ -1789,7 +1931,7 @@ export default function TeacherDashboard() {
                       roomPrivilegeCards={roomPrivilegeCards}
                       roomStudyCards={roomStudyCards}
                       extraInventoryCards={extraInventoryCards}
-                      wallets={wallets}
+                      wallets={mergedWallets}
                       roomInventory={roomInventory}
                       selectedStudentKey={selectedStudentKey}
                       setSelectedStudentKey={setSelectedStudentKey}
@@ -1798,9 +1940,13 @@ export default function TeacherDashboard() {
                       customCoinDelta={customCoinDelta}
                       setCustomCoinDelta={setCustomCoinDelta}
                       adjustingCard={adjustingCard}
+                      bulkBusy={bulkBusy}
                       onGoToSettings={() => setRoomSubTab('settings')}
                       onGiveBonusCoins={handleGiveBonusCoins}
                       onAdjustStudentCard={handleAdjustStudentCard}
+                      onBulkGiveCoins={handleBulkGiveCoins}
+                      onBulkGiveCard={handleBulkGiveCard}
+                      onBulkGiveRandomCards={handleBulkGiveRandomCards}
                       onShowToast={showToast}
                     />
                   )}

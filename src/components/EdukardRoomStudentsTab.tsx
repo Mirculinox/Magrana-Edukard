@@ -1,4 +1,5 @@
-import { Coins, Layers, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CheckSquare, Coins, Layers, ShieldCheck, Shuffle, Sparkles, Square, Trash2, Users, X } from 'lucide-react';
 import { useMagranaI18n } from '@magrana/ui';
 import { getRarityLabelKey } from '../i18n/messages';
 import {
@@ -6,8 +7,8 @@ import {
   type EdukardCard,
   type EdukardRedemption,
   type EdukardRoom,
-  type EdukardWallet,
 } from '../types/edukard';
+import type { MergedRoomStudent } from '../utils/edukardRosterSync';
 
 interface EdukardRoomStudentsTabProps {
   selectedRoom: EdukardRoom;
@@ -22,7 +23,7 @@ interface EdukardRoomStudentsTabProps {
   roomPrivilegeCards: EdukardCard[];
   roomStudyCards: EdukardCard[];
   extraInventoryCards: EdukardCard[];
-  wallets: EdukardWallet[];
+  wallets: MergedRoomStudent[];
   roomInventory: Array<{ student_key: string; card_id: string; quantity: number; ever_owned: boolean }>;
   selectedStudentKey: string | null;
   setSelectedStudentKey: (key: string | null) => void;
@@ -31,9 +32,13 @@ interface EdukardRoomStudentsTabProps {
   customCoinDelta: number;
   setCustomCoinDelta: (v: number) => void;
   adjustingCard: string | null;
+  bulkBusy?: boolean;
   onGoToSettings: () => void;
-  onGiveBonusCoins: (wallet: EdukardWallet, delta: number) => Promise<void> | void;
+  onGiveBonusCoins: (wallet: MergedRoomStudent, delta: number) => Promise<void> | void;
   onAdjustStudentCard: (studentKey: string, cardId: string, delta: number) => void;
+  onBulkGiveCoins: (targets: MergedRoomStudent[], amount: number) => Promise<void> | void;
+  onBulkGiveCard: (targets: MergedRoomStudent[], cardId: string, quantity: number) => Promise<void> | void;
+  onBulkGiveRandomCards: (targets: MergedRoomStudent[], countPerStudent: number) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }
 
@@ -59,12 +64,72 @@ export function EdukardRoomStudentsTab({
   customCoinDelta,
   setCustomCoinDelta,
   adjustingCard,
+  bulkBusy = false,
   onGoToSettings,
   onGiveBonusCoins,
   onAdjustStudentCard,
+  onBulkGiveCoins,
+  onBulkGiveCard,
+  onBulkGiveRandomCards,
   onShowToast,
 }: EdukardRoomStudentsTabProps) {
   const { t } = useMagranaI18n();
+
+  const [classFilter, setClassFilter] = useState<string>('all');
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+  const [bulkCoinAmount, setBulkCoinAmount] = useState<number>(20);
+  const [bulkCardId, setBulkCardId] = useState<string>('');
+  const [bulkCardQty, setBulkCardQty] = useState<number>(1);
+  const [bulkRandomQty, setBulkRandomQty] = useState<number>(3);
+  const [singleGiveQty, setSingleGiveQty] = useState<number>(1);
+
+  const availableClasses = useMemo(() => {
+    const map = new Map<string, string>();
+    wallets.forEach((w) => {
+      w.classIds.forEach((cid, idx) => {
+        if (!map.has(cid)) map.set(cid, w.classNames[idx] || cid);
+      });
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [wallets]);
+
+  const visibleWallets = useMemo(() => {
+    if (classFilter === 'all') return wallets;
+    return wallets.filter((w) => w.classIds.includes(classFilter));
+  }, [wallets, classFilter]);
+
+  const selectedTargets = useMemo(
+    () => visibleWallets.filter((w) => checkedKeys.has(w.student_key)),
+    [visibleWallets, checkedKeys]
+  );
+
+  const allVisibleChecked =
+    visibleWallets.length > 0 && visibleWallets.every((w) => checkedKeys.has(w.student_key));
+
+  const toggleStudentCheck = (key: string) => {
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleAllVisible = () => {
+    if (allVisibleChecked) {
+      setCheckedKeys((prev) => {
+        const next = new Set(prev);
+        visibleWallets.forEach((w) => next.delete(w.student_key));
+        return next;
+      });
+    } else {
+      setCheckedKeys((prev) => {
+        const next = new Set(prev);
+        visibleWallets.forEach((w) => next.add(w.student_key));
+        return next;
+      });
+    }
+  };
 
   const visibleRedemptions =
     validationFilter === 'mine'
@@ -354,8 +419,211 @@ export function EdukardRoomStudentsTab({
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
-            {wallets.map((w) => {
+          <div className="space-y-3">
+            {/* Barra de selección, filtro por clase y acciones masivas */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleAllVisible}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  {allVisibleChecked ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-amber-600" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {allVisibleChecked
+                      ? 'Quitar selección'
+                      : `Seleccionar todos (${visibleWallets.length})`}
+                  </span>
+                </button>
+
+                {availableClasses.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setClassFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        classFilter === 'all'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Todas las clases ({wallets.length})
+                    </button>
+                    {availableClasses.map((cls) => (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        onClick={() => setClassFilter(cls.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          classFilter === cls.id
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {cls.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {selectedTargets.length > 0 && (
+                <span className="text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                  {selectedTargets.length} seleccionado{selectedTargets.length === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
+
+            {/* Panel de Acciones Masivas (visible al marcar 1 o más alumnos) */}
+            {selectedTargets.length > 0 && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border-2 border-amber-500/35 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-amber-900 dark:text-amber-200">
+                    <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      Acciones masivas para {selectedTargets.length} alumno
+                      {selectedTargets.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckedKeys(new Set())}
+                    className="text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                  >
+                    Limpiar selección
+                  </button>
+                </div>
+
+                {/* 1. Monedas masivas */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 mr-1">
+                    Monedas:
+                  </span>
+                  {[15, selectedRoom.pack_cost || 30, 50].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => onBulkGiveCoins(selectedTargets, amt)}
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      +{amt} 🪙
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1 ml-1">
+                    <input
+                      type="number"
+                      value={bulkCoinAmount}
+                      onChange={(e) => setBulkCoinAmount(Number(e.target.value) || 0)}
+                      className="w-16 px-2 py-1 rounded-xl magrana-input text-xs font-bold text-center"
+                    />
+                    <button
+                      type="button"
+                      disabled={bulkBusy || !bulkCoinAmount}
+                      onClick={() => onBulkGiveCoins(selectedTargets, bulkCoinAmount)}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Aplicar 🪙
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Dar X copias de una carta concreta */}
+                {allRoomCards.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-500/20">
+                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300">
+                      Carta concreta:
+                    </span>
+                    <select
+                      value={bulkCardId || allRoomCards[0]?.id || ''}
+                      onChange={(e) => setBulkCardId(e.target.value)}
+                      className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-xl magrana-input text-xs font-semibold"
+                    >
+                      {roomPrivilegeCards.length > 0 && (
+                        <optgroup label={t('students.modalOptgroupPriv')}>
+                          {roomPrivilegeCards.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.icon} {c.title} ({t(getRarityLabelKey(c.rarity))})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {roomStudyCards.length > 0 && (
+                        <optgroup label={t('students.modalOptgroupStudy')}>
+                          {roomStudyCards.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.icon} {c.title} ({t(getRarityLabelKey(c.rarity))})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={bulkCardQty}
+                      onChange={(e) =>
+                        setBulkCardQty(Math.max(1, Math.min(10, Number(e.target.value) || 1)))
+                      }
+                      className="w-14 px-2 py-1.5 rounded-xl magrana-input text-xs font-black text-center"
+                      title="Número de copias por alumno"
+                    />
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() =>
+                        onBulkGiveCard(
+                          selectedTargets,
+                          bulkCardId || allRoomCards[0]?.id || '',
+                          bulkCardQty
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Dar x{bulkCardQty}
+                    </button>
+                  </div>
+                )}
+
+                {/* 3. Dar X cartas aleatorias a cada seleccionado */}
+                {allRoomCards.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-500/20">
+                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                      <Shuffle className="w-3.5 h-3.5 text-emerald-600" />
+                      Cartas aleatorias:
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={bulkRandomQty}
+                      onChange={(e) =>
+                        setBulkRandomQty(Math.max(1, Math.min(10, Number(e.target.value) || 1)))
+                      }
+                      className="w-14 px-2 py-1.5 rounded-xl magrana-input text-xs font-black text-center"
+                    />
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => onBulkGiveRandomCards(selectedTargets, bulkRandomQty)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {bulkBusy
+                        ? 'Repartiendo...'
+                        : `Repartir ${bulkRandomQty} aleatoria${bulkRandomQty === 1 ? '' : 's'} c/u`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2">
+            {visibleWallets.map((w) => {
               const stInv = invByStudent.get(w.student_key) || [];
               const totalCopies = stInv.reduce((acc, x) => acc + Math.max(0, x.quantity || 0), 0);
               const distinctOwned = stInv.filter((x) => x.ever_owned || x.quantity > 0).length;
@@ -363,33 +631,65 @@ export function EdukardRoomStudentsTab({
                 const card = cardsById.get(x.card_id);
                 return acc + (card?.kind === 'privilege' ? Math.max(0, x.quantity || 0) : 0);
               }, 0);
+              const isChecked = checkedKeys.has(w.student_key);
 
               return (
                 <div
                   key={w.id}
-                  className="p-3.5 rounded-xl magrana-well flex flex-wrap items-center justify-between gap-3"
+                  className={`p-3.5 rounded-xl magrana-well flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                    isChecked ? 'ring-2 ring-amber-500/60 bg-amber-500/5' : ''
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-black text-slate-900 dark:text-white">
-                      {w.student_name}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      <span>
-                        {t('students.balanceLabel')}{' '}
-                        <strong className="text-amber-700 dark:text-amber-300">{w.coins} 🪙</strong>
-                      </span>
-                      <span>{t('students.packsLabel', { count: w.packs_opened })}</span>
-                      <span>
-                        {t('students.cardsLabel')}{' '}
-                        <strong className="text-slate-900 dark:text-white">{totalCopies}</strong> (
-                        {privilegeCopies} ⭐)
-                      </span>
-                      <span>
-                        {t('students.albumLabel')}{' '}
-                        <strong className="text-emerald-700 dark:text-emerald-400">
-                          {distinctOwned}/{totalCatalogCount}
-                        </strong>
-                      </span>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleStudentCheck(w.student_key)}
+                      className="mt-0.5 text-slate-400 hover:text-amber-600 cursor-pointer shrink-0"
+                      aria-label={`Seleccionar a ${w.student_name}`}
+                    >
+                      {isChecked ? (
+                        <CheckSquare className="w-4 h-4 text-amber-600" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-black text-slate-900 dark:text-white">
+                          {w.student_name}
+                        </span>
+                        {w.isPendingJoin && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300">
+                            Sin entrar aún
+                          </span>
+                        )}
+                        {w.classNames.map((cn) => (
+                          <span
+                            key={cn}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                          >
+                            {cn}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        <span>
+                          {t('students.balanceLabel')}{' '}
+                          <strong className="text-amber-700 dark:text-amber-300">{w.coins} 🪙</strong>
+                        </span>
+                        <span>{t('students.packsLabel', { count: w.packs_opened })}</span>
+                        <span>
+                          {t('students.cardsLabel')}{' '}
+                          <strong className="text-slate-900 dark:text-white">{totalCopies}</strong> (
+                          {privilegeCopies} ⭐)
+                        </span>
+                        <span>
+                          {t('students.albumLabel')}{' '}
+                          <strong className="text-emerald-700 dark:text-emerald-400">
+                            {distinctOwned}/{totalCatalogCount}
+                          </strong>
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -398,6 +698,7 @@ export function EdukardRoomStudentsTab({
                       onClick={() => {
                         setSelectedStudentKey(w.student_key);
                         setGiveCardId(allRoomCards[0]?.id || '');
+                        setSingleGiveQty(1);
                       }}
                       className="px-3 py-1.5 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/35 text-fuchsia-700 dark:text-fuchsia-300 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
                     >
@@ -424,6 +725,7 @@ export function EdukardRoomStudentsTab({
                 </div>
               );
             })}
+            </div>
           </div>
         )}
 
@@ -545,13 +847,26 @@ export function EdukardRoomStudentsTab({
                       </optgroup>
                     )}
                   </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={singleGiveQty}
+                    onChange={(e) =>
+                      setSingleGiveQty(Math.max(1, Math.min(10, Number(e.target.value) || 1)))
+                    }
+                    className="w-16 px-2 py-2 rounded-xl magrana-input text-xs font-black text-center"
+                    title="Cantidad de copias"
+                  />
                   <button
                     type="button"
                     disabled={!giveCardId || adjustingCard !== null}
-                    onClick={() => onAdjustStudentCard(selectedWallet.student_key, giveCardId, 1)}
+                    onClick={() =>
+                      onAdjustStudentCard(selectedWallet.student_key, giveCardId, singleGiveQty)
+                    }
                     className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
                   >
-                    {t('students.modalGiveOneBtn')}
+                    Dar +{singleGiveQty}
                   </button>
                 </div>
               </div>
