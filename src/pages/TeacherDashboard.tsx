@@ -1146,18 +1146,23 @@ export default function TeacherDashboard() {
   const handleBulkGiveCard = async (
     targets: MergedRoomStudent[],
     cardId: string,
-    quantity: number
+    delta: number
   ) => {
-    if (!selectedRoomId || targets.length === 0 || !cardId || quantity <= 0) return;
+    if (!selectedRoomId || targets.length === 0 || !cardId || delta === 0) return;
     setBulkBusy(true);
     try {
       for (const st of targets) {
-        await ensureWalletExists(selectedRoomId, st);
-        await adjustSingleCardRaw(selectedRoomId, st.student_key, cardId, quantity);
+        if (delta > 0) {
+          await ensureWalletExists(selectedRoomId, st);
+        }
+        await adjustSingleCardRaw(selectedRoomId, st.student_key, cardId, delta);
       }
       await loadRoomDetail(selectedRoomId);
+      const absQty = Math.abs(delta);
       showToast(
-        `+${quantity} carta${quantity === 1 ? '' : 's'} entregada${quantity === 1 ? '' : 's'} a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+        delta > 0
+          ? `+${absQty} carta${absQty === 1 ? '' : 's'} entregada${absQty === 1 ? '' : 's'} a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
+          : `−${absQty} carta${absQty === 1 ? '' : 's'} retirada${absQty === 1 ? '' : 's'} a ${targets.length} alumno${targets.length === 1 ? '' : 's'}`
       );
     } finally {
       setBulkBusy(false);

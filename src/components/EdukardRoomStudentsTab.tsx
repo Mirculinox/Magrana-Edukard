@@ -585,7 +585,22 @@ export function EdukardRoomStudentsTab({
                       }
                       className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
                     >
-                      Dar x{bulkCardQty}
+                      Dar +{bulkCardQty}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() =>
+                        onBulkGiveCard(
+                          selectedTargets,
+                          bulkCardId || allRoomCards[0]?.id || '',
+                          -bulkCardQty
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                      title="Quitar copias de esta carta a todos los alumnos seleccionados"
+                    >
+                      Quitar −{bulkCardQty}
                     </button>
                   </div>
                 )}
@@ -867,6 +882,16 @@ export function EdukardRoomStudentsTab({
                     className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
                   >
                     Dar +{singleGiveQty}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!giveCardId || adjustingCard !== null}
+                    onClick={() =>
+                      onAdjustStudentCard(selectedWallet.student_key, giveCardId, -singleGiveQty)
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Quitar −{singleGiveQty}
                   </button>
                 </div>
               </div>
