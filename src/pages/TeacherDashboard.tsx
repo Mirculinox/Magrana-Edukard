@@ -6,7 +6,7 @@ import {
   Menu, X, Globe, Lock, Hash, Download, Search, Eye, Edit3, Link2,
   ArrowLeft, ArrowRight, HelpCircle
 } from 'lucide-react';
-import { LanguageSelector, useMagranaI18n } from '@magrana/ui';
+import { CommunityPreviewExitModal, LanguageSelector, useMagranaI18n, type CommunityExitReason } from '@magrana/ui';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
 import { getRarityLabelKey } from '../i18n/messages';
@@ -137,7 +137,10 @@ export default function TeacherDashboard() {
   const [inspectingCollection, setInspectingCollection] = useState<{
     col: EdukardCollection;
     readOnly: boolean;
+    openedAt?: number;
   } | null>(null);
+  const [exitPromptCol, setExitPromptCol] = useState<{ col: EdukardCollection; openedAt: number } | null>(null);
+  const [submittingExitFeedback, setSubmittingExitFeedback] = useState(false);
   const [showNewRoomForm, setShowNewRoomForm] = useState(false);
   const [editRoomTitle, setEditRoomTitle] = useState('');
   const [editRoomSubject, setEditRoomSubject] = useState('');
@@ -1598,7 +1601,9 @@ export default function TeacherDashboard() {
             cloneNotice={cloneNotice}
             cloningId={cloningId}
             currentUserId={user?.id}
-            onInspectCollection={(col) => setInspectingCollection({ col, readOnly: true })}
+            onInspectCollection={(col) =>
+              setInspectingCollection({ col, readOnly: true, openedAt: Date.now() })
+            }
             onCloneCollection={handleCloneCommunityCollection}
           />
         ) : (
@@ -2073,18 +2078,84 @@ export default function TeacherDashboard() {
           collection={inspectingCollection.col}
           teacherId={user.id}
           readOnly={inspectingCollection.readOnly}
-          onClose={() => setInspectingCollection(null)}
+          onClose={() => {
+            const current = inspectingCollection;
+            setInspectingCollection(null);
+            if (current?.readOnly && current.col.teacher_id !== user?.id) {
+              setExitPromptCol({ col: current.col, openedAt: current.openedAt || Date.now() });
+            }
+          }}
           onChanged={() => {
             loadBase();
             if (selectedRoomId) loadRoomDetail(selectedRoomId);
           }}
           onCloneClick={async (col) => {
             await handleCloneCommunityCollection(col);
+            try {
+              await supabase.rpc('record_community_clone_signals', {
+                p_source_app: 'edukard',
+                p_activity_id: col.id,
+                p_author_user_id: col.teacher_id || null,
+              });
+            } catch {
+              // non-fatal
+            }
             setInspectingCollection(null);
           }}
           cloning={cloningId === inspectingCollection.col.id}
         />
       )}
+
+      <CommunityPreviewExitModal
+        open={Boolean(exitPromptCol)}
+        activityTitle={exitPromptCol?.col.title || ''}
+        isCloning={Boolean(exitPromptCol && cloningId === exitPromptCol.col.id)}
+        isSubmittingFeedback={submittingExitFeedback}
+        onConfirmClone={async () => {
+          const target = exitPromptCol?.col;
+          setExitPromptCol(null);
+          if (target) {
+            await handleCloneCommunityCollection(target);
+            try {
+              await supabase.rpc('record_community_clone_signals', {
+                p_source_app: 'edukard',
+                p_activity_id: target.id,
+                p_author_user_id: target.teacher_id || null,
+              });
+            } catch {
+              // non-fatal
+            }
+          }
+        }}
+        onSubmitNoClone={async (reason: CommunityExitReason, details?: string) => {
+          if (!exitPromptCol) return;
+          const { col, openedAt } = exitPromptCol;
+          const elapsedSec = Math.max(0, Math.round((Date.now() - openedAt) / 1000));
+          setSubmittingExitFeedback(true);
+          try {
+            await supabase.rpc('submit_community_exit_feedback', {
+              p_source_app: 'edukard',
+              p_activity_id: col.id,
+              p_activity_title: col.title || 'Colección',
+              p_author_user_id: col.teacher_id || null,
+              p_reason: reason,
+              p_edit_url: window.location.origin,
+              p_details: details || null,
+              p_preview_seconds: elapsedSec,
+            });
+            await loadCommunityCollections();
+          } finally {
+            setSubmittingExitFeedback(false);
+            setExitPromptCol(null);
+          }
+        }}
+        onSkipExit={() => setExitPromptCol(null)}
+        onStay={() => {
+          const back = exitPromptCol;
+          setExitPromptCol(null);
+          if (back) setInspectingCollection({ col: back.col, readOnly: true, openedAt: back.openedAt });
+        }}
+      />
     </div>
   );
 }
