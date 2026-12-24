@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@magrana/ui": "https://codeload.github.com/Mirculinox/LibreriaMagrana/tar.gz/190b593bc1698e69969bf9a5fc55708a50334049",
+    "@sentry/react": "^10.78.2",
     "@supabase/supabase-js": "^2.49.4",
     "canvas-confetti": "^1.9.4",
     "lucide-react": "^0.475.0",
