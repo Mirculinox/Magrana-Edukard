@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Flame, Lock, Play } from 'lucide-react';
 import { useMagranaI18n } from '@magrana/ui';
 import { type CardRarity, type EdukardCard } from '../types/edukard';
 import { getRarityLabelKey } from '../i18n/messages';
 import CardArtwork from './CardArtwork';
+
+// Proporción oficial de carta TCG (63×88 mm ≈ 5:7). Todo el interior se maqueta
+// en un lienzo canónico de 250×350 px y se escala uniformemente al ancho real
+// del contenedor (como en Pokémon TCG Pocket), evitando cualquier deformación en móvil.
+const BASE_CARD_WIDTH = 250;
+const BASE_CARD_HEIGHT = 350;
 
 interface CardVisualProps {
   card: EdukardCard;
@@ -115,7 +121,28 @@ export default function CardVisual({
   const theme = TCG_THEMES[card.rarity] || TCG_THEMES.common;
   const rarityLabel = t(getRarityLabelKey(card.rarity), undefined, theme.label).toUpperCase();
   const isLockedInAlbum = quantity === 0 && !everOwned;
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovering: false });
+
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const w = el.clientWidth;
+      if (w > 0) {
+        setScale(w / BASE_CARD_WIDTH);
+      }
+    };
+    updateScale();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateScale);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (isLockedInAlbum) return;
@@ -136,27 +163,41 @@ export default function CardVisual({
   };
 
   const isCoinsPrivilege = card.kind === 'privilege' && card.effect_type === 'coins' && (card.effect_coins || 0) > 0;
+  const hasFooterAction = Boolean(onPlayClick && !isLockedInAlbum);
+  const hasRequirement = Boolean(requirementLabel && !isLockedInAlbum);
 
   return (
     <div
+      ref={outerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       style={{
+        aspectRatio: `${BASE_CARD_WIDTH} / ${BASE_CARD_HEIGHT}`,
         transform: tilt.hovering
           ? `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(1.03)`
           : 'perspective(900px) rotateX(0deg) rotateY(0deg) scale(1)',
         transition: tilt.hovering ? 'transform 80ms ease-out' : 'transform 260ms ease-out',
-        boxShadow: isLockedInAlbum ? 'none' : theme.outerGlow,
-        background: theme.frameGradient,
       }}
-      className={`relative w-full h-full flex flex-col rounded-[18px] p-[5px] select-none ${
-        isLockedInAlbum ? 'opacity-45 grayscale' : ''
-      }`}
+      className="relative w-full select-none"
     >
+      {/* Lienzo canónico 250×350 escalado proporcionalmente para no deformarse nunca */}
+      <div
+        style={{
+          width: BASE_CARD_WIDTH,
+          height: BASE_CARD_HEIGHT,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+          boxShadow: isLockedInAlbum ? 'none' : theme.outerGlow,
+          background: theme.frameGradient,
+        }}
+        className={`absolute top-0 left-0 flex flex-col rounded-[18px] p-[5px] ${
+          isLockedInAlbum ? 'opacity-45 grayscale' : ''
+        }`}
+      >
       {/* Cuerpo interior de la carta */}
       <div
         style={{ background: theme.bodyGradient }}
-        className="relative w-full flex-1 rounded-[13px] overflow-hidden flex flex-col justify-between p-2.5"
+        className="relative w-full h-full flex-1 rounded-[13px] overflow-hidden flex flex-col justify-between p-2.5"
       >
         {/* Efecto Holográfico Arcoíris (Legendaria) */}
         {theme.isLegendary && !isLockedInAlbum && (
@@ -189,9 +230,7 @@ export default function CardVisual({
         >
           <h4
             style={{ color: theme.titleColor }}
-            className={`font-black leading-snug break-words min-w-0 ${
-              compact ? 'text-[11px]' : 'text-xs sm:text-[13px]'
-            }`}
+            className="font-black text-[12px] leading-tight line-clamp-2 break-words min-w-0"
             title={isLockedInAlbum ? t('card.undiscoveredTitle') : card.title}
           >
             {isLockedInAlbum ? '???' : card.title}
@@ -228,7 +267,7 @@ export default function CardVisual({
         {/* 2. VENTANA DE ARTE / ILUSTRACIÓN TCG */}
         <div
           className={`relative z-10 mt-1.5 shrink-0 w-full ${
-            compact ? 'aspect-[16/10]' : 'aspect-[4/3]'
+            compact || (hasFooterAction && hasRequirement) ? 'aspect-[16/10]' : 'aspect-[4/3]'
           } rounded-xl border-2 flex items-center justify-center overflow-hidden`}
           style={{
             background: theme.artBg,
@@ -307,16 +346,21 @@ export default function CardVisual({
           </span>
         </div>
 
-        {/* 4. CAJA DE DESCRIPCIÓN / EFECTO + REQUISITO (texto completo sin recortes) */}
+        {/* 4. CAJA DE DESCRIPCIÓN / EFECTO + REQUISITO (ajustada a la proporción fija 5:7) */}
         <div
-          className="relative z-10 mt-1.5 flex-1 rounded-lg px-2.5 py-2 flex flex-col justify-between gap-1.5"
+          className="relative z-10 mt-1.5 flex-1 min-h-0 overflow-hidden rounded-lg px-2 py-1.5 flex flex-col justify-between gap-1"
           style={{ backgroundColor: theme.textBoxBg }}
         >
           <p
             style={{ color: theme.textColor }}
-            className={`leading-snug whitespace-pre-line break-words ${
-              compact ? 'text-[10.5px]' : 'text-[11.5px] sm:text-xs'
+            className={`leading-snug text-[10.5px] whitespace-pre-line break-words ${
+              hasFooterAction && hasRequirement
+                ? 'line-clamp-3'
+                : hasFooterAction || hasRequirement
+                ? 'line-clamp-4'
+                : 'line-clamp-5'
             } ${theme.isDark ? 'font-medium' : 'font-serif'}`}
+            title={isLockedInAlbum ? t('card.lockedDesc') : card.summary}
           >
             {isLockedInAlbum
               ? t('card.lockedDesc')
@@ -325,7 +369,7 @@ export default function CardVisual({
 
           {requirementLabel && !isLockedInAlbum && (
             <div
-              className="text-[9.5px] sm:text-[10px] font-bold px-1.5 py-1 rounded-md flex items-start gap-1 leading-tight border"
+              className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 leading-tight border shrink-0"
               style={{
                 backgroundColor: theme.isDark ? 'rgba(0,0,0,0.45)' : 'rgba(109,76,65,0.12)',
                 borderColor: `${theme.accent}45`,
@@ -333,8 +377,8 @@ export default function CardVisual({
               }}
               title={requirementLabel}
             >
-              <Flame className="w-3 h-3 text-amber-500 shrink-0 mt-0.5" />
-              <span className="break-words">{requirementLabel}</span>
+              <Flame className="w-2.5 h-2.5 text-amber-500 shrink-0" />
+              <span className="truncate">{requirementLabel}</span>
             </div>
           )}
         </div>
@@ -374,6 +418,7 @@ export default function CardVisual({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
